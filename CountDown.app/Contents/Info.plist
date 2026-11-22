@@ -1,0 +1,53 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+<plist version="1.0">
+<dict>
+    <key>CFBundleDevelopmentRegion</key>
+    <string>zh_CN</string>
+    <key>CFBundleExecutable</key>
+    <string>CountDown</string>
+    <key>CFBundleIdentifier</key>
+    <string>com.liyuteng.CountDown</string>
+    <key>CFBundleInfoDictionaryVersion</key>
+    <string>6.0</string>
+    <key>CFBundleName</key>
+    <string>CountDown</string>
+    <key>CFBundleDisplayName</key>
+    <string>CountDown 倒数日历</string>
+    <key>CFBundlePackageType</key>
+    <string>APPL</string>
+    <key>CFBundleShortVersionString</key>
+    <string>1.0.0</string>
+    <key>CFBundleVersion</key>
+    <string>1</string>
+    <key>LSMinimumSystemVersion</key>
+    <string>13.0</string>
+    <key>CFBundleIconFile</key>
+    <string>AppIcon</string>
+    <key>LSUIElement</key>
+    <true/>
+    <key>NSHighResolutionCapable</key>
+    <true/>
+    <key>NSCalendarsUsageDescription</key>
+    <string>用于在倒数日历中读取并展示系统日历日程</string>
+    <key>NSCalendarsFullAccessUsageDescription</key>
+    <string>用于在倒数日历中读取并展示系统日历日程</string>
+    <key>NSRemindersUsageDescription</key>
+    <string>用于在倒数日历中同步系统待办事项</string>
+    <key>NSRemindersFullAccessUsageDescription</key>
+    <string>用于在倒数日历中双向同步系统待办与提醒事项</string>
+    <key>CFBundleURLTypes</key>
+    <array>
+        <dict>
+            <key>CFBundleTypeRole</key>
+            <string>Viewer</string>
+            <key>CFBundleURLName</key>
+            <string>com.liyuteng.CountDown.url</string>
+            <key>CFBundleURLSchemes</key>
+            <array>
+                <string>countdown</string>
+            </array>
+        </dict>
+    </array>
+</dict>
+</plist>

@@ -1,0 +1,11 @@
+# macOS & SwiftPM
+.DS_Store
+.build/
+DerivedData/
+
+# Build artifacts (keep CountDown.app/Contents/Info.plist tracked since build.sh uses it)
+CountDown.app/Contents/MacOS/
+CountDown.app/Contents/PlugIns/
+CountDown.app/Contents/_CodeSignature/
+CountDown.app/Contents/Resources/
+main

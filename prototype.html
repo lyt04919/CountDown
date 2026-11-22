@@ -1,0 +1,1809 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>CountDown — macOS 极简毛玻璃日历与倒数日工作台</title>
+  <style>
+    :root {
+      --bg-window: rgba(247, 249, 253, 0.78);
+      --bg-card: rgba(255, 255, 255, 0.66);
+      --bg-card-hover: rgba(255, 255, 255, 0.88);
+      --bg-input: rgba(235, 240, 248, 0.65);
+      --bg-weekend: rgba(15, 23, 42, 0.028);
+      --bg-pill-bar: rgba(226, 232, 240, 0.65);
+      --border-window: rgba(255, 255, 255, 0.75);
+      --border-subtle: rgba(15, 23, 42, 0.065);
+      --border-card: rgba(255, 255, 255, 0.8);
+      --text-primary: #1e2430;
+      --text-secondary: #64748b;
+      --text-muted: #94a3b8;
+      --accent-blue: #2563eb;
+      --accent-blue-soft: rgba(37, 99, 235, 0.12);
+      --accent-blue-border: rgba(37, 99, 235, 0.45);
+      --accent-orange: #f9572a;
+      --accent-green: #10b981;
+      --accent-purple: #8b5cf6;
+      --shadow-window: 0 28px 70px rgba(15, 23, 42, 0.16), 0 4px 16px rgba(15, 23, 42, 0.06);
+      --shadow-card: 0 2px 10px rgba(15, 23, 42, 0.03);
+    }
+
+    body.dark {
+      --bg-window: rgba(24, 27, 36, 0.78);
+      --bg-card: rgba(38, 43, 56, 0.65);
+      --bg-card-hover: rgba(48, 54, 70, 0.85);
+      --bg-input: rgba(35, 40, 52, 0.75);
+      --bg-weekend: rgba(255, 255, 255, 0.028);
+      --bg-pill-bar: rgba(15, 18, 26, 0.55);
+      --border-window: rgba(255, 255, 255, 0.14);
+      --border-subtle: rgba(255, 255, 255, 0.075);
+      --border-card: rgba(255, 255, 255, 0.09);
+      --text-primary: #f1f5f9;
+      --text-secondary: #94a3b8;
+      --text-muted: #64748b;
+      --accent-blue: #3b82f6;
+      --accent-blue-soft: rgba(59, 130, 246, 0.18);
+      --accent-blue-border: rgba(59, 130, 246, 0.55);
+      --shadow-window: 0 30px 80px rgba(0, 0, 0, 0.55);
+    }
+
+    * {
+      box-sizing: border-box;
+      margin: 0;
+      padding: 0;
+      user-select: none;
+      -webkit-font-smoothing: antialiased;
+    }
+
+    body {
+      font-family: -apple-system, BlinkMacSystemFont, "SF Pro Display", "SF Pro Text", "PingFang SC", sans-serif;
+      min-height: 100vh;
+      display: flex;
+      flex-direction: column;
+      align-items: center;
+      justify-content: center;
+      background: linear-gradient(135deg, #dce7f9 0%, #eef2f9 45%, #f9e2d2 100%);
+      transition: background 0.4s ease;
+      padding: 24px;
+      overflow-x: hidden;
+    }
+
+    body.dark {
+      background: linear-gradient(135deg, #0f172a 0%, #1e1b4b 50%, #31102f 100%);
+    }
+
+    /* 顶部模拟 macOS 菜单栏常驻预览条 */
+    .macos-menubar-preview {
+      display: flex;
+      align-items: center;
+      gap: 14px;
+      background: var(--bg-window);
+      backdrop-filter: blur(25px) saturate(180%);
+      -webkit-backdrop-filter: blur(25px) saturate(180%);
+      border: 1px solid var(--border-window);
+      padding: 6px 16px;
+      border-radius: 999px;
+      margin-bottom: 18px;
+      font-size: 12px;
+      color: var(--text-primary);
+      box-shadow: 0 8px 24px rgba(0,0,0,0.06);
+    }
+    .menubar-badge {
+      display: inline-flex;
+      align-items: center;
+      gap: 6px;
+      padding: 3px 10px;
+      border-radius: 999px;
+      background: var(--accent-blue-soft);
+      color: var(--accent-blue);
+      font-weight: 600;
+      cursor: pointer;
+    }
+
+    /* 主窗口：严格还原参考图的圆角毛玻璃质感与双栏比例 */
+    .app-window {
+      width: 1040px;
+      max-width: 96vw;
+      height: 650px;
+      background: var(--bg-window);
+      backdrop-filter: blur(45px) saturate(190%);
+      -webkit-backdrop-filter: blur(45px) saturate(190%);
+      border: 1px solid var(--border-window);
+      border-radius: 24px;
+      box-shadow: var(--shadow-window);
+      display: flex;
+      overflow: hidden;
+      position: relative;
+      transition: all 0.35s cubic-bezier(0.16, 1, 0.3, 1);
+    }
+
+    /* 环境弥散光斑 */
+    .ambient-orb {
+      position: absolute;
+      border-radius: 50%;
+      filter: blur(55px);
+      pointer-events: none;
+      z-index: 0;
+    }
+    .orb-1 {
+      width: 280px;
+      height: 280px;
+      background: rgba(59, 130, 246, 0.12);
+      top: -60px;
+      left: 160px;
+    }
+    .orb-2 {
+      width: 320px;
+      height: 320px;
+      background: rgba(251, 146, 60, 0.14);
+      bottom: -80px;
+      right: -40px;
+    }
+
+    /* ================= 左栏：全景日历区 (64%) ================= */
+    .calendar-pane {
+      flex: 1;
+      display: flex;
+      flex-direction: column;
+      padding: 20px 26px 16px 22px;
+      border-right: 1px solid var(--border-subtle);
+      z-index: 1;
+      transition: flex 0.3s ease;
+    }
+
+    /* 左栏顶部：年月切换 + 今天按钮 + 实时时钟与农历 */
+    .cal-header {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      margin-bottom: 16px;
+    }
+    .cal-nav-group {
+      display: flex;
+      align-items: center;
+      gap: 10px;
+    }
+    .month-picker-pill {
+      display: inline-flex;
+      align-items: center;
+      gap: 14px;
+      background: var(--bg-card);
+      border: 1px solid var(--border-subtle);
+      border-radius: 12px;
+      padding: 6px 14px;
+      box-shadow: var(--shadow-card);
+    }
+    .nav-arrow {
+      background: none;
+      border: none;
+      color: var(--text-secondary);
+      font-size: 14px;
+      cursor: pointer;
+      padding: 2px 6px;
+      border-radius: 6px;
+      transition: background 0.15s;
+    }
+    .nav-arrow:hover {
+      background: var(--border-subtle);
+      color: var(--text-primary);
+    }
+    .month-title {
+      font-size: 18px;
+      font-weight: 700;
+      color: var(--text-primary);
+      letter-spacing: -0.3px;
+      min-width: 112px;
+      text-align: center;
+    }
+    .btn-today {
+      display: inline-flex;
+      align-items: center;
+      gap: 5px;
+      background: var(--bg-card);
+      border: 1px solid var(--border-subtle);
+      border-radius: 12px;
+      padding: 7px 13px;
+      font-size: 13px;
+      font-weight: 500;
+      color: var(--text-primary);
+      cursor: pointer;
+      box-shadow: var(--shadow-card);
+      transition: all 0.15s;
+    }
+    .btn-today:hover {
+      background: var(--bg-card-hover);
+      transform: translateY(-1px);
+    }
+    .live-clock-bar {
+      font-size: 12.5px;
+      font-weight: 500;
+      color: var(--text-primary);
+      display: flex;
+      align-items: center;
+      gap: 7px;
+      font-variant-numeric: tabular-nums;
+      white-space: nowrap;
+      padding: 5px 12px;
+      border-radius: 99px;
+      background: var(--bg-pill-bar);
+      border: 1px solid var(--border-window);
+    }
+    .live-clock-bar .clock-dot {
+      width: 5.5px;
+      height: 5.5px;
+      border-radius: 50%;
+      background: #10B981;
+    }
+    .live-clock-bar .lunar-tag {
+      color: var(--text-secondary);
+      font-weight: 400;
+    }
+
+    /* 星期表头 */
+    .weekday-row {
+      display: grid;
+      grid-template-columns: 34px repeat(7, 1fr);
+      align-items: center;
+      padding-bottom: 10px;
+      border-bottom: 1px solid var(--border-subtle);
+      font-size: 12px;
+      color: var(--text-secondary);
+      text-align: center;
+    }
+    .week-toggle-icon {
+      font-size: 13px;
+      color: var(--text-muted);
+      cursor: pointer;
+    }
+
+    /* 日历主体网格区（含周末竖向遮罩色带） */
+    .calendar-grid-wrapper {
+      position: relative;
+      flex: 1;
+      display: flex;
+      flex-direction: column;
+      margin-top: 8px;
+    }
+    .weekend-zone-bg {
+      position: absolute;
+      top: 0;
+      bottom: 0;
+      right: 3px;
+      width: calc((100% - 34px) * 2 / 7 - 4px);
+      background: var(--bg-weekend);
+      border-radius: 14px;
+      pointer-events: none;
+      opacity: 0.6;
+    }
+
+    .calendar-rows {
+      flex: 1;
+      display: grid;
+      grid-template-rows: repeat(6, 1fr);
+      z-index: 1;
+    }
+    .cal-row {
+      display: grid;
+      grid-template-columns: 34px repeat(7, 1fr);
+      align-items: center;
+    }
+    .week-num {
+      font-size: 11px;
+      color: var(--text-muted);
+      text-align: center;
+      font-variant-numeric: tabular-nums;
+    }
+
+    .day-cell {
+      height: 68px;
+      display: flex;
+      flex-direction: column;
+      align-items: center;
+      justify-content: center;
+      position: relative;
+      cursor: pointer;
+    }
+    .day-circle {
+      width: 52px;
+      height: 56px;
+      border-radius: 13px;
+      display: flex;
+      flex-direction: column;
+      align-items: center;
+      justify-content: center;
+      transition: all 0.18s cubic-bezier(0.16, 1, 0.3, 1);
+      position: relative;
+    }
+    .day-cell:hover .day-circle {
+      background: rgba(37, 99, 235, 0.06);
+    }
+    .day-num {
+      font-size: 19px;
+      font-weight: 700;
+      color: var(--text-primary);
+      line-height: 1.15;
+      font-variant-numeric: tabular-nums;
+    }
+    .day-sub {
+      font-size: 10.5px;
+      color: var(--text-secondary);
+      margin-top: 2px;
+      line-height: 1;
+    }
+    .day-cell.other-month .day-num {
+      color: var(--text-muted);
+      opacity: 0.38;
+    }
+    .day-cell.other-month .day-sub {
+      color: var(--text-muted);
+      opacity: 0.28;
+    }
+
+    /* 今天高亮（Squircle 柔和浅蓝背景 + 纯净蓝框） */
+    .day-cell.is-today .day-circle {
+      background: var(--accent-blue-soft);
+      border: 1.5px solid var(--accent-blue-border);
+    }
+    .day-cell.is-today .day-num,
+    .day-cell.is-today .day-sub {
+      color: var(--accent-blue);
+      font-weight: 700;
+    }
+
+    /* 选中非今天的某一天 */
+    .day-cell.is-selected:not(.is-today) .day-circle {
+      background: rgba(15, 23, 42, 0.07);
+      border: 1.5px solid var(--text-secondary);
+    }
+    body.dark .day-cell.is-selected:not(.is-today) .day-circle {
+      background: rgba(255, 255, 255, 0.12);
+    }
+
+    /* 脉冲高亮（点击右侧卡片时联动） */
+    @keyframes pulseHighlight {
+      0% { box-shadow: 0 0 0 0 rgba(249, 87, 42, 0.55); transform: scale(1); }
+      50% { box-shadow: 0 0 0 10px rgba(249, 87, 42, 0); transform: scale(1.08); }
+      100% { box-shadow: 0 0 0 0 rgba(249, 87, 42, 0); transform: scale(1); }
+    }
+    .day-circle.pulse {
+      animation: pulseHighlight 1s ease;
+    }
+
+    /* 节气胶囊徽章（立冬/小雪） */
+    .solar-badge {
+      font-size: 9.5px;
+      font-weight: 700;
+      color: var(--accent-blue);
+      background: var(--accent-blue-soft);
+      padding: 1px 5px;
+      border-radius: 99px;
+      margin-top: 1px;
+      line-height: 1.2;
+    }
+
+    /* 日期底部事件圆点 */
+    .event-dots {
+      display: flex;
+      gap: 3px;
+      margin-top: 2px;
+      height: 5px;
+      align-items: center;
+    }
+    .event-dot {
+      width: 4.5px;
+      height: 4.5px;
+      border-radius: 50%;
+    }
+
+    /* 左栏底部：深浅色切换 + 日期沙盒测算 + 年度宏观进度条 */
+    .cal-footer {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      padding-top: 10px;
+      border-top: 1px solid var(--border-subtle);
+      font-size: 12px;
+      color: var(--text-secondary);
+    }
+    .footer-left {
+      display: flex;
+      align-items: center;
+      gap: 12px;
+    }
+    .theme-btn {
+      width: 28px;
+      height: 28px;
+      border-radius: 50%;
+      border: 1px solid var(--border-subtle);
+      background: var(--bg-card);
+      color: var(--text-primary);
+      cursor: pointer;
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      font-size: 14px;
+      transition: transform 0.2s;
+    }
+    .theme-btn:hover {
+      transform: rotate(25deg) scale(1.06);
+    }
+    .sandbox-tip {
+      display: flex;
+      align-items: center;
+      gap: 6px;
+    }
+    .sandbox-highlight {
+      color: var(--accent-blue);
+      font-weight: 600;
+    }
+    .year-progress-box {
+      display: flex;
+      align-items: center;
+      gap: 7px;
+      font-size: 11.5px;
+      font-weight: 500;
+      padding: 4px 10px;
+      border-radius: 99px;
+      background: var(--bg-pill-bar);
+      border: 1px solid var(--border-window);
+      white-space: nowrap;
+    }
+    .mini-progress-track {
+      width: 52px;
+      height: 4.5px;
+      background: var(--border-subtle);
+      border-radius: 99px;
+      overflow: hidden;
+    }
+    .mini-progress-fill {
+      height: 100%;
+      width: 83.8%;
+      background: linear-gradient(90deg, var(--accent-blue), #60a5fa);
+      border-radius: 99px;
+    }
+
+    /* ================= 右栏：倒数日 / 待办 / 专注计时面板 (36%) ================= */
+    .sidebar-pane {
+      width: 375px;
+      display: flex;
+      flex-direction: column;
+      padding: 20px 20px 16px 20px;
+      z-index: 1;
+      transition: width 0.3s ease, opacity 0.25s ease;
+    }
+    .app-window.collapsed-sidebar .sidebar-pane {
+      width: 0;
+      padding-left: 0;
+      padding-right: 0;
+      opacity: 0;
+      overflow: hidden;
+    }
+
+    /* 右栏顶部：胶囊分段控制器 + 工具按钮 */
+    .sidebar-top-bar {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      margin-bottom: 14px;
+    }
+    .segmented-control {
+      display: inline-flex;
+      background: var(--bg-pill-bar);
+      padding: 3px;
+      border-radius: 999px;
+      border: 1px solid var(--border-subtle);
+    }
+    .seg-btn {
+      border: none;
+      background: transparent;
+      padding: 5px 12px;
+      border-radius: 999px;
+      font-size: 12.5px;
+      font-weight: 600;
+      color: var(--text-secondary);
+      cursor: pointer;
+      display: inline-flex;
+      align-items: center;
+      gap: 4px;
+      transition: all 0.2s;
+    }
+    .seg-btn.active {
+      background: var(--accent-blue-soft);
+      color: var(--accent-blue);
+      box-shadow: 0 1px 4px rgba(37, 99, 235, 0.12);
+    }
+
+    .window-tools {
+      display: flex;
+      align-items: center;
+      gap: 6px;
+    }
+    .icon-btn {
+      width: 30px;
+      height: 30px;
+      border-radius: 9px;
+      border: 1px solid var(--border-subtle);
+      background: var(--bg-card);
+      color: var(--text-secondary);
+      cursor: pointer;
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      font-size: 13px;
+      transition: all 0.15s;
+    }
+    .icon-btn:hover, .icon-btn.active {
+      color: var(--accent-blue);
+      border-color: var(--accent-blue-border);
+      background: var(--accent-blue-soft);
+    }
+
+    /* 二级分类标签栏（还原参考图：全部 | 节假日 | 24节气 | 自定义） */
+    .sub-tabs {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      border-bottom: 1px solid var(--border-subtle);
+      padding-bottom: 8px;
+      margin-bottom: 12px;
+    }
+    .sub-tab-list {
+      display: flex;
+      gap: 16px;
+    }
+    .sub-tab {
+      font-size: 12.5px;
+      color: var(--text-secondary);
+      cursor: pointer;
+      padding-bottom: 8px;
+      margin-bottom: -9px;
+      position: relative;
+      font-weight: 500;
+      transition: color 0.15s;
+    }
+    .sub-tab.active {
+      color: var(--accent-blue);
+      font-weight: 600;
+    }
+    .sub-tab.active::after {
+      content: "";
+      position: absolute;
+      left: 0;
+      right: 0;
+      bottom: 0;
+      height: 2px;
+      background: var(--accent-blue);
+      border-radius: 2px;
+    }
+
+    /* 添加倒数日 / 自然语言速录框 */
+    .quick-add-box {
+      background: var(--bg-input);
+      border: 1px solid var(--border-subtle);
+      border-radius: 13px;
+      padding: 9px 12px;
+      margin-bottom: 12px;
+      transition: all 0.2s;
+    }
+    .quick-add-box:focus-within {
+      background: var(--bg-card-hover);
+      border-color: var(--accent-blue-border);
+      box-shadow: 0 0 0 3px var(--accent-blue-soft);
+    }
+    .quick-add-row {
+      display: flex;
+      align-items: center;
+      gap: 8px;
+    }
+    .plus-circle {
+      width: 18px;
+      height: 18px;
+      border-radius: 50%;
+      background: var(--text-secondary);
+      color: #fff;
+      display: inline-flex;
+      align-items: center;
+      justify-content: center;
+      font-size: 13px;
+      font-weight: 700;
+      flex-shrink: 0;
+    }
+    .quick-input {
+      border: none;
+      background: transparent;
+      outline: none;
+      width: 100%;
+      font-size: 13px;
+      color: var(--text-primary);
+    }
+    .quick-input::placeholder {
+      color: var(--text-secondary);
+    }
+    .quick-add-options {
+      display: none;
+      margin-top: 8px;
+      padding-top: 8px;
+      border-top: 1px dashed var(--border-subtle);
+      align-items: center;
+      justify-content: space-between;
+      gap: 6px;
+      font-size: 11.5px;
+    }
+    .quick-add-box.expanded .quick-add-options {
+      display: flex;
+    }
+    .date-input-mini {
+      border: 1px solid var(--border-subtle);
+      background: var(--bg-card);
+      color: var(--text-primary);
+      border-radius: 6px;
+      padding: 3px 6px;
+      font-size: 11.5px;
+    }
+    .chip-toggle {
+      padding: 3px 7px;
+      border-radius: 6px;
+      border: 1px solid var(--border-subtle);
+      background: var(--bg-card);
+      color: var(--text-secondary);
+      cursor: pointer;
+    }
+    /* 参考图风格的「添加倒数日」全景面板 */
+    .add-event-pane {
+      display: none;
+      flex-direction: column;
+      flex: 1;
+      min-height: 0;
+      overflow-y: auto;
+      gap: 14px;
+      padding-right: 2px;
+    }
+    .add-event-pane.active {
+      display: flex;
+    }
+    .pane-title-row {
+      display: flex;
+      align-items: center;
+      gap: 8px;
+      font-size: 16px;
+      font-weight: 700;
+      color: var(--text-primary);
+      cursor: pointer;
+    }
+    .pane-section-label {
+      font-size: 12px;
+      font-weight: 600;
+      color: var(--text-secondary);
+      margin-bottom: 6px;
+    }
+    .icon-grid-28 {
+      display: grid;
+      grid-template-columns: repeat(7, 1fr);
+      gap: 6px;
+    }
+    .icon-box-item {
+      height: 36px;
+      border-radius: 9px;
+      background: var(--bg-card);
+      border: 1.5px solid transparent;
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      font-size: 16px;
+      cursor: pointer;
+      transition: all 0.15s;
+    }
+    .icon-box-item.selected {
+      background: rgba(249, 87, 42, 0.12);
+      border-color: rgba(249, 87, 42, 0.85);
+    }
+    .date-pills-row {
+      display: flex;
+      gap: 6px;
+    }
+    .date-pill-btn {
+      flex: 1;
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      gap: 4px;
+      padding: 7px 4px;
+      border-radius: 8px;
+      background: var(--bg-card);
+      border: 1px solid var(--border-subtle);
+      font-size: 12px;
+      font-weight: 600;
+      color: var(--text-primary);
+      cursor: pointer;
+    }
+    .color-circles-row {
+      display: flex;
+      align-items: center;
+      gap: 8px;
+    }
+    .color-circle-btn {
+      width: 24px;
+      height: 24px;
+      border-radius: 50%;
+      cursor: pointer;
+      position: relative;
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      border: none;
+    }
+    .color-circle-btn.selected::after {
+      content: "";
+      position: absolute;
+      inset: -4px;
+      border-radius: 50%;
+      border: 2px solid currentColor;
+    }
+    .btn-bottom-bar {
+      display: flex;
+      justify-content: flex-end;
+      gap: 10px;
+      margin-top: 6px;
+    }
+      border-color: var(--accent-blue-border);
+    }
+    .btn-add-confirm {
+      background: var(--accent-blue);
+      color: #fff;
+      border: none;
+      border-radius: 6px;
+      padding: 4px 10px;
+      font-size: 11.5px;
+      font-weight: 600;
+      cursor: pointer;
+    }
+
+    /* 倒数日卡片列表（1:1 还原参考图圆角卡片 + 融入极细进度条与海报按钮） */
+    .card-list {
+      flex: 1;
+      overflow-y: auto;
+      display: flex;
+      flex-direction: column;
+      gap: 10px;
+      padding-right: 2px;
+    }
+    .card-list::-webkit-scrollbar {
+      width: 4px;
+    }
+    .card-list::-webkit-scrollbar-thumb {
+      background: var(--border-subtle);
+      border-radius: 99px;
+    }
+
+    .countdown-card {
+      background: var(--bg-card);
+      border: 1px solid var(--border-card);
+      border-radius: 16px;
+      padding: 11px 14px 8px 14px;
+      display: flex;
+      flex-direction: column;
+      box-shadow: var(--shadow-card);
+      cursor: pointer;
+      position: relative;
+      overflow: hidden;
+      transition: all 0.2s cubic-bezier(0.16, 1, 0.3, 1);
+    }
+    .countdown-card:hover {
+      background: var(--bg-card-hover);
+      transform: translateY(-1px);
+      box-shadow: 0 6px 18px rgba(15, 23, 42, 0.06);
+    }
+    .card-main-row {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      width: 100%;
+    }
+    .card-left {
+      display: flex;
+      align-items: center;
+      gap: 12px;
+      min-width: 0;
+    }
+    .card-icon-box {
+      width: 42px;
+      height: 42px;
+      border-radius: 12px;
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      font-size: 18px;
+      flex-shrink: 0;
+      border: 1px solid rgba(255,255,255,0.4);
+    }
+    .card-info {
+      min-width: 0;
+    }
+    .card-title {
+      font-size: 13.5px;
+      font-weight: 700;
+      color: var(--text-primary);
+      display: flex;
+      align-items: center;
+      gap: 6px;
+    }
+    .card-subtitle {
+      font-size: 11px;
+      color: var(--text-secondary);
+      margin-top: 3px;
+      white-space: nowrap;
+      overflow: hidden;
+      text-overflow: ellipsis;
+    }
+    .card-right {
+      display: flex;
+      flex-direction: column;
+      align-items: flex-end;
+      flex-shrink: 0;
+      position: relative;
+    }
+    .days-row {
+      display: flex;
+      align-items: baseline;
+      gap: 2px;
+    }
+    .days-number {
+      font-size: 21px;
+      font-weight: 800;
+      font-variant-numeric: tabular-nums;
+      letter-spacing: -0.5px;
+    }
+    .days-unit {
+      font-size: 11px;
+      color: var(--text-secondary);
+      font-weight: 500;
+    }
+    .card-workday-sub {
+      font-size: 10px;
+      font-weight: 500;
+      height: 18px;
+      line-height: 18px;
+      color: var(--text-secondary);
+      transition: opacity 0.15s;
+    }
+    .card-hover-actions {
+      position: absolute;
+      right: 0;
+      bottom: 0;
+      opacity: 0;
+      transition: opacity 0.15s;
+      display: flex;
+      gap: 4px;
+      pointer-events: none;
+    }
+    .countdown-card:hover .card-hover-actions {
+      opacity: 1;
+      pointer-events: auto;
+    }
+    .countdown-card:hover .card-workday-sub {
+      opacity: 0;
+    }
+    /* 卡片底边精致胶囊进度条 */
+    .card-progress-wrap {
+      width: 100%;
+      height: 2.5px;
+      background: rgba(0, 0, 0, 0.05);
+      border-radius: 99px;
+      margin-top: 7px;
+      overflow: hidden;
+    }
+    .card-progress-bar {
+      height: 100%;
+      border-radius: 99px;
+      transition: width 0.3s ease;
+    }
+
+    /* 右栏底部常驻：微型专注番茄钟条 */
+    .mini-focus-bar {
+      margin-top: 12px;
+      padding: 10px 12px;
+      border-radius: 14px;
+      background: var(--bg-card);
+      border: 1px solid var(--border-subtle);
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      font-size: 12px;
+    }
+    .focus-time-display {
+      font-family: "SF Mono", ui-monospace, monospace;
+      font-size: 15px;
+      font-weight: 700;
+      color: var(--text-primary);
+    }
+    .focus-btn {
+      padding: 4px 10px;
+      border-radius: 8px;
+      border: none;
+      background: var(--accent-blue-soft);
+      color: var(--accent-blue);
+      font-weight: 600;
+      font-size: 11.5px;
+      cursor: pointer;
+    }
+
+    /* 分享海报弹窗 (Poster Modal) */
+    .modal-overlay {
+      position: fixed;
+      inset: 0;
+      background: rgba(15, 23, 42, 0.35);
+      backdrop-filter: blur(8px);
+      display: none;
+      align-items: center;
+      justify-content: center;
+      z-index: 100;
+    }
+    .modal-overlay.open {
+      display: flex;
+    }
+    .poster-card {
+      width: 320px;
+      padding: 28px 24px;
+      border-radius: 26px;
+      background: linear-gradient(145deg, rgba(255,255,255,0.92), rgba(240,246,255,0.85));
+      box-shadow: 0 25px 60px rgba(0,0,0,0.22);
+      text-align: center;
+      position: relative;
+      color: #1e2430;
+    }
+    .poster-big-days {
+      font-size: 64px;
+      font-weight: 800;
+      color: var(--accent-orange);
+      margin: 14px 0 6px;
+      letter-spacing: -2px;
+    }
+
+    /* 桌面置顶微型悬浮胶囊 (Floating PIP Pill) */
+    .floating-pip-pill {
+      position: fixed;
+      bottom: 24px;
+      right: 24px;
+      background: var(--bg-window);
+      backdrop-filter: blur(25px);
+      border: 1px solid var(--border-window);
+      box-shadow: 0 12px 32px rgba(0,0,0,0.18);
+      border-radius: 999px;
+      padding: 8px 16px;
+      display: none;
+      align-items: center;
+      gap: 10px;
+      font-size: 12.5px;
+      color: var(--text-primary);
+      z-index: 90;
+    }
+    .floating-pip-pill.open {
+      display: inline-flex;
+    }
+  </style>
+</head>
+<body>
+
+  <!-- 顶部：模拟 macOS 右上角菜单栏常驻效果 -->
+  <div class="macos-menubar-preview">
+    <span>🍎 <strong>CountDown</strong> 菜单栏常驻预览：</span>
+    <span class="menubar-badge" onclick="highlightDay(7)" title="点击定位到立冬">🍃 立冬 · 5天后</span>
+    <span class="menubar-badge" style="color: var(--accent-orange); background: rgba(249,87,42,0.12);" onclick="highlightDay(13)" title="点击定位到 AS1 of CIS">❤️ AS1 of CIS · 11天后</span>
+    <span id="menubarTimerText" style="font-family: monospace; color: var(--text-secondary);">🔥 25:00</span>
+    <button class="mini-action-btn" onclick="toggleSidebar()" title="展开/收起右侧栏">◫ 切换单/双栏</button>
+  </div>
+
+  <!-- 主应用窗口（1:1 复刻参考图布局 + 增强交互） -->
+  <div class="app-window" id="appWindow">
+    <div class="ambient-orb orb-1"></div>
+    <div class="ambient-orb orb-2"></div>
+
+    <!-- 左栏：极简毛玻璃日历 -->
+    <section class="calendar-pane">
+      <header class="cal-header">
+        <div class="cal-nav-group">
+          <div class="month-picker-pill">
+            <button class="nav-arrow" onclick="changeMonth(-1)">‹</button>
+            <span class="month-title" id="monthTitle">2026年 11月</span>
+            <button class="nav-arrow" onclick="changeMonth(1)">›</button>
+          </div>
+          <button class="btn-today" onclick="selectToday()">📅 今天</button>
+        </div>
+
+        <div class="live-clock-bar">
+          <span class="clock-dot"></span>
+          <span id="liveClock" style="font-family: monospace; font-weight: 700;">21:47:51</span>
+          <span style="opacity: 0.4;">·</span>
+          <span id="headerDateText">11月2日 周一</span>
+          <span style="opacity: 0.4;">·</span>
+          <span class="lunar-tag">九月廿四</span>
+        </div>
+      </header>
+
+      <!-- 星期表头 -->
+      <div class="weekday-row">
+        <span class="week-toggle-icon" title="周数索引">☰</span>
+        <span>一</span>
+        <span>二</span>
+        <span>三</span>
+        <span>四</span>
+        <span>五</span>
+        <span>六</span>
+        <span>日</span>
+      </div>
+
+      <!-- 日历网格与周末竖向背景色带 -->
+      <div class="calendar-grid-wrapper">
+        <div class="weekend-zone-bg"></div>
+        <div class="calendar-rows" id="calendarRows"></div>
+      </div>
+
+      <!-- 左栏底栏：深浅色切换 + 日期沙盒即时测算 + 年度进度条 -->
+      <footer class="cal-footer">
+        <div class="footer-left">
+          <button class="theme-btn" onclick="toggleTheme()" title="切换浅色/深色毛玻璃">◐</button>
+          <div class="sandbox-tip" id="sandboxTip">
+            💡 点击任意日期即可测算距今天数（含有效工作日）
+          </div>
+        </div>
+        <div class="year-progress-box" title="2026年已过 83.6%">
+          <span>2026年 83.6%</span>
+          <div class="mini-progress-track">
+            <div class="mini-progress-fill"></div>
+          </div>
+        </div>
+      </footer>
+    </section>
+
+    <!-- 右栏：倒数日 / 待办 / 专注计时面板 -->
+    <aside class="sidebar-pane">
+      <div class="sidebar-top-bar">
+        <div class="segmented-control">
+          <button class="seg-btn active" id="tabBtnCountdown" onclick="switchMainTab('countdown')">⏳ 倒数日</button>
+          <button class="seg-btn" id="tabBtnTodo" onclick="switchMainTab('todo')">☑️ 待办</button>
+          <button class="seg-btn" id="tabBtnFocus" onclick="switchMainTab('focus')">🔥 计时</button>
+        </div>
+        <div class="window-tools">
+          <button class="icon-btn" onclick="openPosterModal(0)" title="生成分享海报">🖼️</button>
+          <button class="icon-btn" onclick="toggleSidebar()" title="收起右侧边栏">◫</button>
+        </div>
+      </div>
+
+      <!-- 倒数日视图 -->
+      <div id="countdownPanel" style="display: flex; flex-direction: column; flex: 1; min-height: 0;">
+        <div class="sub-tabs">
+          <div class="sub-tab-list">
+            <span class="sub-tab active" onclick="filterCategory('all', this)">全部</span>
+            <span class="sub-tab" onclick="filterCategory('holiday', this)">节假日</span>
+            <span class="sub-tab" onclick="filterCategory('solar', this)">24节气</span>
+            <span class="sub-tab" onclick="filterCategory('custom', this)">自定义</span>
+          </div>
+          <span style="color: var(--text-muted); font-size: 13px; cursor: pointer;" title="切换仅算工作日模式" onclick="toggleWorkdayDisplay()">☰ 工作日</span>
+        </div>
+
+        <!-- 添加倒数日入口胶囊 -->
+        <div style="background:var(--bg-input); border:1px solid var(--border-subtle); border-radius:13px; padding:10px 14px; margin-bottom:12px; display:flex; align-items:center; justify-content:space-between; cursor:pointer;" onclick="openAddEventPane()">
+          <div style="display:flex; align-items:center; gap:8px;">
+            <span style="color:var(--accent-blue); font-size:16px; font-weight:700;">⊕</span>
+            <span style="font-size:13px; color:var(--text-secondary); font-weight:500;">添加倒数日 (定制图标/公农历/颜色)...</span>
+          </div>
+          <span style="font-size:12px; color:var(--text-muted);">›</span>
+        </div>
+
+        <!-- 倒数日卡片列表 -->
+        <div class="card-list" id="countdownList"></div>
+      </div>
+
+      <!-- 1:1 参考图风格的「添加倒数日」全景视图 -->
+      <div id="addEventPane" class="add-event-pane">
+        <div class="pane-title-row" onclick="closeAddEventPane()">
+          <span>‹</span>
+          <span>添加倒数日</span>
+        </div>
+
+        <div style="background:var(--bg-input); border:1px solid var(--border-subtle); border-radius:11px; padding:8px 12px;">
+          <input type="text" id="detailedEventTitle" placeholder="输入倒数日名称（如：考研、结婚纪念日）..." style="border:none; background:transparent; width:100%; outline:none; font-size:13px; color:var(--text-primary);" />
+        </div>
+
+        <div>
+          <div class="pane-section-label">图标</div>
+          <div class="icon-grid-28" id="iconGrid28"></div>
+        </div>
+
+        <div>
+          <div class="pane-section-label">日期</div>
+          <div class="segmented-control" style="width:100%; display:flex; margin-bottom:8px;">
+            <button class="seg-btn active" id="btnCalSolar" style="flex:1; justify-content:center;" onclick="toggleAddCalMode(false)">公历</button>
+            <button class="seg-btn" id="btnCalLunar" style="flex:1; justify-content:center;" onclick="toggleAddCalMode(true)">农历</button>
+          </div>
+          <div class="date-pills-row">
+            <div class="date-pill-btn" id="pillYear">2026 年 ↕</div>
+            <div class="date-pill-btn" id="pillMonth">11 月 ↕</div>
+            <div class="date-pill-btn" id="pillDay">13 日 ↕</div>
+          </div>
+          <div class="segmented-control" style="width:100%; display:flex; margin-top:8px;">
+            <button class="seg-btn active" style="flex:1; justify-content:center; padding:4px;" onclick="setAddRepeat('不重复', this)">不重复</button>
+            <button class="seg-btn" style="flex:1; justify-content:center; padding:4px;" onclick="setAddRepeat('天', this)">天</button>
+            <button class="seg-btn" style="flex:1; justify-content:center; padding:4px;" onclick="setAddRepeat('周', this)">周</button>
+            <button class="seg-btn" style="flex:1; justify-content:center; padding:4px;" onclick="setAddRepeat('月', this)">月</button>
+            <button class="seg-btn" style="flex:1; justify-content:center; padding:4px;" onclick="setAddRepeat('年', this)">年</button>
+          </div>
+          <div style="font-size:11.5px; color:var(--text-secondary); margin-top:8px; display:flex; align-items:center; gap:4px;">
+            <span>ⓘ</span> <span id="addDateHint">目标日期为 2026 年11月13日，不会重复。</span>
+          </div>
+          <div style="margin-top:8px; display:flex; align-items:center; gap:6px; font-size:12.5px; cursor:pointer;" onclick="toggleIncludeToday(this)">
+            <span id="includeTodayCheck" style="width:16px; height:16px; border-radius:4px; border:1px solid var(--border-subtle); display:inline-flex; align-items:center; justify-content:center; font-size:10px;"></span>
+            <span>包含当天</span>
+          </div>
+        </div>
+
+        <div>
+          <div class="pane-section-label">颜色</div>
+          <div class="color-circles-row" id="colorCirclesRow"></div>
+        </div>
+
+        <div class="btn-bottom-bar">
+          <button class="mini-action-btn" style="padding:6px 14px; font-size:12px;" onclick="closeAddEventPane()">取消</button>
+          <button class="btn-add-confirm" style="padding:6px 20px; font-size:12px; border-radius:8px;" onclick="confirmDetailedAdd()">保存</button>
+        </div>
+      </div>
+
+      <!-- 待办视图 -->
+      <div id="todoPanel" style="display: none; flex-direction: column; flex: 1; min-height: 0;">
+        <div style="display: flex; align-items: center; justify-content: space-between; margin-bottom: 12px;">
+          <div class="segmented-control" style="padding: 3px;">
+            <button class="seg-btn active" id="todoModeAll" onclick="setTodoMode('all')">全部待办</button>
+            <button class="seg-btn" id="todoModeSelected" onclick="setTodoMode('selected')">选中日期</button>
+          </div>
+          <div style="font-size: 11px; font-weight: 600; color: var(--text-secondary); background: var(--bg-pill-bar); padding: 3px 8px; border-radius: 99px;" id="todoCompletionRate">完成率 33%</div>
+        </div>
+        <div class="quick-add-box">
+          <div class="quick-add-row">
+            <span class="plus-circle">+</span>
+            <input type="text" class="quick-input" id="newTodoTitle" placeholder="添加待办，回车保存..." onkeydown="if(event.key==='Enter') addNewTodo()" />
+          </div>
+        </div>
+        <div class="card-list" id="todoList"></div>
+      </div>
+
+      <!-- 专注计时视图 -->
+      <div id="focusPanel" style="display: none; flex-direction: column; align-items: center; justify-content: center; flex: 1; min-height: 0; text-align: center;">
+        <div style="font-size: 13px; color: var(--text-secondary); margin-bottom: 8px;">🔥 沉浸专注番茄钟</div>
+        <div style="font-size: 54px; font-weight: 800; font-family: monospace; color: var(--text-primary); margin: 10px 0;" id="bigFocusTimer">25:00</div>
+        <div style="display: flex; gap: 8px; margin-bottom: 18px;">
+          <button class="mini-action-btn" onclick="setFocusMinutes(15)">15m</button>
+          <button class="mini-action-btn" onclick="setFocusMinutes(25)" style="color:var(--accent-blue); font-weight:700;">25m</button>
+          <button class="mini-action-btn" onclick="setFocusMinutes(45)">45m</button>
+        </div>
+        <div style="display: flex; gap: 10px;">
+          <button class="focus-btn" style="font-size: 13px; padding: 6px 16px;" onclick="toggleFocusTimer()">▶ 开始专注</button>
+          <button class="mini-action-btn" style="font-size: 13px; padding: 6px 12px;" onclick="resetFocusTimer()">↺ 重置</button>
+        </div>
+      </div>
+
+      <!-- 右栏底部内嵌：即时专注番茄钟 -->
+      <div class="mini-focus-bar">
+        <div style="display:flex; align-items:center; gap:8px;">
+          <span>🔥 专注倒计时</span>
+          <span class="focus-time-display" id="focusTimerDisplay">25:00</span>
+        </div>
+        <div style="display:flex; gap:6px;">
+          <button class="focus-btn" id="focusToggleBtn" onclick="toggleFocusTimer()">▶ 开始</button>
+          <button class="mini-action-btn" onclick="resetFocusTimer()">↺</button>
+        </div>
+      </div>
+    </aside>
+  </div>
+
+  <!-- 分享海报生成弹窗 -->
+  <div class="modal-overlay" id="posterModal" onclick="if(event.target===this) closePosterModal()">
+    <div class="poster-card">
+      <div style="font-size: 12px; color: #64748b; font-weight: 600;">COUNTDOWN · 极光毛玻璃海报</div>
+      <div style="font-size: 20px; font-weight: 700; margin-top: 12px;" id="posterTitle">❤️ AS1 of CIS</div>
+      <div class="poster-big-days" id="posterDays">11</div>
+      <div style="font-size: 13px; color: #475569;" id="posterSub">距离 2026年11月13日 还有 11 天</div>
+      <div style="margin-top: 20px; padding-top: 14px; border-top: 1px dashed rgba(0,0,0,0.1); font-size: 11px; color: #94a3b8;">
+        “每一个值得期待的日子，都让当下的努力更有意义。”
+      </div>
+      <div style="margin-top: 16px; display: flex; gap: 8px; justify-content: center;">
+        <button class="btn-add-confirm" onclick="closePosterModal()">⌘+C 复制海报图片</button>
+        <button class="mini-action-btn" onclick="closePosterModal()">关闭</button>
+      </div>
+    </div>
+  </div>
+
+  <!-- 桌面置顶微型悬浮胶囊预览 -->
+  <div class="floating-pip-pill" id="floatingPill">
+    <span>📌 <strong>AS1 of CIS</strong></span>
+    <span style="color: var(--accent-orange); font-weight: 800;">11 天后</span>
+    <span style="color: var(--text-muted);">|</span>
+    <span style="font-family: monospace;" id="pillTimer">🔥 25:00</span>
+    <button class="mini-action-btn" onclick="toggleFloatingPill()">×</button>
+  </div>
+
+  <script>
+    // 基准日期设为参考图中的 2026-11-02
+    const BASE_TODAY = new Date(2026, 10, 2);
+    let selectedDay = 2;
+    let showWorkdaysOnly = false;
+    let currentFilter = 'all';
+
+    // 1:1 还原参考图的 2026年11月 6周日历网格数据
+    const calendarWeeks = [
+      {
+        week: 44,
+        days: [
+          { d: 26, sub: '十七', other: true },
+          { d: 27, sub: '十八', other: true },
+          { d: 28, sub: '十九', other: true },
+          { d: 29, sub: '二十', other: true },
+          { d: 30, sub: '廿一', other: true },
+          { d: 31, sub: '廿二', other: true },
+          { d: 1,  sub: '廿三', other: false }
+        ]
+      },
+      {
+        week: 45,
+        days: [
+          { d: 2,  sub: '廿四', today: true },
+          { d: 3,  sub: '廿五' },
+          { d: 4,  sub: '廿六' },
+          { d: 5,  sub: '廿七' },
+          { d: 6,  sub: '廿八' },
+          { d: 7,  sub: '立冬', solar: true },
+          { d: 8,  sub: '三十' }
+        ]
+      },
+      {
+        week: 46,
+        days: [
+          { d: 9,  sub: '十月' },
+          { d: 10, sub: '初二' },
+          { d: 11, sub: '初三' },
+          { d: 12, sub: '初四' },
+          { d: 13, sub: '初五', dot: '#f9572a' },
+          { d: 14, sub: '初六', dot: '#8b5cf6' },
+          { d: 15, sub: '初七' }
+        ]
+      },
+      {
+        week: 47,
+        days: [
+          { d: 16, sub: '初八' },
+          { d: 17, sub: '初九' },
+          { d: 18, sub: '初十' },
+          { d: 19, sub: '十一' },
+          { d: 20, sub: '十二' },
+          { d: 21, sub: '十三' },
+          { d: 22, sub: '小雪', solar: true }
+        ]
+      },
+      {
+        week: 48,
+        days: [
+          { d: 23, sub: '十五' },
+          { d: 24, sub: '十六' },
+          { d: 25, sub: '十七' },
+          { d: 26, sub: '十八' },
+          { d: 27, sub: '十九' },
+          { d: 28, sub: '二十' },
+          { d: 29, sub: '廿一' }
+        ]
+      },
+      {
+        week: 49,
+        days: [
+          { d: 30, sub: '廿二' },
+          { d: 1,  sub: '廿三', other: true },
+          { d: 2,  sub: '廿四', other: true },
+          { d: 3,  sub: '廿五', other: true },
+          { d: 4,  sub: '廿六', other: true },
+          { d: 5,  sub: '廿七', other: true },
+          { d: 6,  sub: '廿八', other: true }
+        ]
+      }
+    ];
+
+    // 倒数日初始数据（包含参考图中的「立冬」与「AS1 of CIS」及扩展演示项）
+    const countdownEvents = [
+      {
+        id: 1,
+        title: '立冬',
+        subtitle: '节气 · 11月7日',
+        dayOfMonth: 7,
+        daysDiff: 5,
+        workdays: 4,
+        category: 'solar',
+        icon: '🍃',
+        iconBg: 'rgba(37, 99, 235, 0.12)',
+        color: '#2563eb',
+        progress: 78
+      },
+      {
+        id: 2,
+        title: 'AS1 of CIS',
+        subtitle: '2026年11月13日',
+        dayOfMonth: 13,
+        daysDiff: 11,
+        workdays: 9,
+        category: 'custom',
+        icon: '❤️',
+        iconBg: 'rgba(249, 87, 42, 0.13)',
+        color: '#f9572a',
+        progress: 62
+      },
+      {
+        id: 3,
+        title: '妈妈生日 (农历十月初六)',
+        subtitle: '2026年11月14日 · 每年重复',
+        dayOfMonth: 14,
+        daysDiff: 12,
+        workdays: 9,
+        category: 'custom',
+        icon: '🎂',
+        iconBg: 'rgba(139, 92, 246, 0.13)',
+        color: '#8b5cf6',
+        progress: 88
+      },
+      {
+        id: 4,
+        title: '小雪',
+        subtitle: '节气 · 11月22日',
+        dayOfMonth: 22,
+        daysDiff: 20,
+        workdays: 14,
+        category: 'solar',
+        icon: '❄️',
+        iconBg: 'rgba(37, 99, 235, 0.12)',
+        color: '#2563eb',
+        progress: 35
+      },
+      {
+        id: 5,
+        title: '在一起纪念日',
+        subtitle: '始于 2025-06-02 · 距520天里程碑差2天',
+        dayOfMonth: 2,
+        daysDiff: -518,
+        workdays: -370,
+        category: 'custom',
+        icon: '✨',
+        iconBg: 'rgba(16, 185, 129, 0.14)',
+        color: '#10b981',
+        progress: 99
+      }
+    ];
+
+    const todoItems = [
+      { id: 1, title: '完成 AS1 of CIS 核心章节推导', time: '14:00 · 高优', done: false, color: '#f9572a' },
+      { id: 2, title: '评审 CountDown 极简毛玻璃 UI 规范', time: '16:30 · 已完成', done: true, color: '#2563eb' },
+      { id: 3, title: '准备立冬家庭聚餐食材', time: '11月7日', done: false, color: '#10b981' }
+    ];
+
+    function renderCalendar() {
+      const container = document.getElementById('calendarRows');
+      container.innerHTML = '';
+      calendarWeeks.forEach(row => {
+        const rowEl = document.createElement('div');
+        rowEl.className = 'cal-row';
+        rowEl.innerHTML = `<div class="week-num">${row.week}</div>`;
+        row.days.forEach(cell => {
+          const isSelected = !cell.other && cell.d === selectedDay;
+          const classes = [
+            'day-cell',
+            cell.other ? 'other-month' : '',
+            cell.today ? 'is-today' : '',
+            isSelected ? 'is-selected' : ''
+          ].join(' ');
+
+          const subHtml = cell.solar
+            ? `<span class="solar-badge">${cell.sub}</span>`
+            : `<span class="day-sub">${cell.sub}</span>`;
+
+          const dotHtml = cell.dot
+            ? `<div class="event-dots"><span class="event-dot" style="background:${cell.dot}"></span></div>`
+            : '';
+
+          const cellEl = document.createElement('div');
+          cellEl.className = classes;
+          if (!cell.other) {
+            cellEl.id = `day-cell-${cell.d}`;
+            cellEl.onclick = () => onSelectDate(cell.d, cell.sub);
+          }
+          cellEl.innerHTML = `
+            <div class="day-circle" id="day-circle-${cell.other ? 'other-'+cell.d : cell.d}">
+              <span class="day-num">${cell.d}</span>
+              ${subHtml}
+              ${dotHtml}
+            </div>
+          `;
+          rowEl.appendChild(cellEl);
+        });
+        container.appendChild(rowEl);
+      });
+    }
+
+    function renderCountdowns() {
+      const list = document.getElementById('countdownList');
+      list.innerHTML = '';
+      const filtered = countdownEvents.filter(e => currentFilter === 'all' || e.category === currentFilter);
+
+      filtered.forEach((item, idx) => {
+        const isPast = item.daysDiff < 0;
+        const absDays = showWorkdaysOnly ? Math.abs(item.workdays) : Math.abs(item.daysDiff);
+        const unitLabel = isPast ? '天前' : (showWorkdaysOnly ? '工作日后' : '天后');
+
+        const card = document.createElement('div');
+        card.className = 'countdown-card' + (item.pinned ? ' pinned' : '');
+        card.onclick = () => highlightDay(item.dayOfMonth);
+        card.innerHTML = `
+          <div class="card-main-row">
+            <div class="card-left">
+              <div class="card-icon-box" style="background: ${item.iconBg}">${item.icon}</div>
+              <div class="card-info">
+                <div class="card-title">
+                  ${item.pinned ? '<span style="color:#F59E0B; font-size:10px;">📌</span>' : ''}
+                  <span>${item.title}</span>
+                </div>
+                <div class="card-subtitle">${item.subtitle}</div>
+              </div>
+            </div>
+            <div class="card-right">
+              <div class="days-row">
+                <span class="days-number" style="color: ${item.color}">${absDays}</span>
+                <span class="days-unit">${unitLabel}</span>
+              </div>
+              <div class="card-workday-sub" style="color: ${item.color}">${!isPast ? `${item.workdays} 工作日` : ''}</div>
+              <div class="card-hover-actions" onclick="event.stopPropagation()">
+                <button class="mini-action-btn" onclick="openPosterModal(${idx})">🖼️</button>
+                <button class="mini-action-btn" onclick="alert('编辑倒数日')">✏️</button>
+                <button class="mini-action-btn" onclick="alert('已删除')">🗑️</button>
+              </div>
+            </div>
+          </div>
+          <div class="card-progress-wrap">
+            <div class="card-progress-bar" style="width: ${item.progress}%; background: ${item.color};"></div>
+          </div>
+        `;
+        list.appendChild(card);
+      });
+    }
+
+    function renderTodos() {
+      const list = document.getElementById('todoList');
+      list.innerHTML = '';
+      todoItems.forEach(item => {
+        const card = document.createElement('div');
+        card.className = 'countdown-card';
+        card.onclick = () => { item.done = !item.done; renderTodos(); };
+        card.innerHTML = `
+          <div class="card-left">
+            <div class="card-icon-box" style="background: rgba(37,99,235,0.1); font-size:15px;">
+              ${item.done ? '✅' : '⬜'}
+            </div>
+            <div class="card-info">
+              <div class="card-title" style="${item.done ? 'text-decoration:line-through; opacity:0.5;' : ''}">${item.title}</div>
+              <div class="card-subtitle">${item.time}</div>
+            </div>
+          </div>
+        `;
+        list.appendChild(card);
+      });
+    }
+
+    function onSelectDate(day, lunarSub) {
+      selectedDay = day;
+      renderCalendar();
+      const diff = day - 2;
+      const tip = document.getElementById('sandboxTip');
+      if (diff === 0) {
+        tip.innerHTML = `<span>今天 · 九月${lunarSub}</span> <span style="opacity:0.6; font-size:11.5px;">· 点击任意日期即时测算</span>`;
+      } else if (diff > 0) {
+        const workdays = Math.max(1, Math.round(diff * 5 / 7));
+        tip.innerHTML = `<strong>11月${day}日</strong> · <span class="sandbox-highlight">${diff}天后</span> <span style="opacity:0.6;">(${workdays}工作日)</span> <button class="mini-action-btn" onclick="quickAddForDay(${day})" style="background:var(--accent-blue); color:#fff; font-weight:700; margin-left:8px; padding:3px 8px; border-radius:99px; border:none;">＋ 倒数日</button> <button class="mini-action-btn" onclick="switchMainTab('todo')" style="margin-left:4px; padding:3px 8px; border-radius:99px;">＋ 待办</button>`;
+      } else {
+        tip.innerHTML = `<strong>11月${day}日</strong> · <span class="sandbox-highlight" style="color:#10B981;">已过 ${Math.abs(diff)}天</span> <button class="mini-action-btn" onclick="quickAddForDay(${day})" style="background:var(--accent-blue); color:#fff; font-weight:700; margin-left:8px; padding:3px 8px; border-radius:99px; border:none;">＋ 倒数日</button>`;
+      }
+    }
+
+    function quickAddForDay(day) {
+      switchMainTab('countdown');
+      expandQuickAdd();
+      const dateStr = `2026-11-${String(day).padStart(2, '0')}`;
+      document.getElementById('newEventDate').value = dateStr;
+      document.getElementById('newEventTitle').focus();
+    }
+
+    function setFocusMinutes(mins) {
+      focusSeconds = mins * 60;
+      const m = String(mins).padStart(2, '0');
+      document.getElementById('focusTimerDisplay').textContent = `${m}:00`;
+      document.getElementById('bigFocusTimer').textContent = `${m}:00`;
+    }
+
+    function switchMainTab(tab) {
+      document.getElementById('tabBtnCountdown').classList.toggle('active', tab === 'countdown');
+      document.getElementById('tabBtnTodo').classList.toggle('active', tab === 'todo');
+      document.getElementById('tabBtnFocus').classList.toggle('active', tab === 'focus');
+      document.getElementById('countdownPanel').style.display = tab === 'countdown' ? 'flex' : 'none';
+      document.getElementById('todoPanel').style.display = tab === 'todo' ? 'flex' : 'none';
+      document.getElementById('focusPanel').style.display = tab === 'focus' ? 'flex' : 'none';
+    }
+
+    function highlightDay(day) {
+      onSelectDate(day, '');
+      const circle = document.getElementById(`day-circle-${day}`);
+      if (circle) {
+        circle.classList.remove('pulse');
+        void circle.offsetWidth;
+        circle.classList.add('pulse');
+      }
+    }
+
+    function selectToday() {
+      onSelectDate(2, '廿四');
+    }
+
+    function filterCategory(cat, el) {
+      currentFilter = cat;
+      document.querySelectorAll('.sub-tab').forEach(t => t.classList.remove('active'));
+      el.classList.add('active');
+      renderCountdowns();
+    }
+
+    function setTodoMode(mode) {
+      document.getElementById('todoModeAll').classList.toggle('active', mode === 'all');
+      document.getElementById('todoModeSelected').classList.toggle('active', mode === 'selected');
+      renderTodos();
+    }
+
+    function toggleWorkdayDisplay() {
+      showWorkdaysOnly = !showWorkdaysOnly;
+      renderCountdowns();
+    }
+
+    function expandQuickAdd() {
+      document.getElementById('quickAddBox').classList.add('expanded');
+    }
+
+    function addNewCountdown() {
+      const titleInput = document.getElementById('newEventTitle');
+      const dateInput = document.getElementById('newEventDate');
+      const title = titleInput.value.trim();
+      if (!title) return;
+      const target = new Date(dateInput.value + 'T00:00:00');
+      const diffDays = Math.round((target - BASE_TODAY) / (1000 * 60 * 60 * 24));
+      const dayOfMonth = target.getDate();
+
+      countdownEvents.unshift({
+        id: Date.now(),
+        title,
+        subtitle: dateInput.value,
+        dayOfMonth,
+        daysDiff: diffDays,
+        workdays: Math.max(1, Math.round(diffDays * 5 / 7)),
+        category: 'custom',
+        icon: '🎯',
+        iconBg: 'rgba(37, 99, 235, 0.12)',
+        color: '#2563eb',
+        progress: 50
+      });
+      titleInput.value = '';
+      document.getElementById('quickAddBox').classList.remove('expanded');
+      renderCountdowns();
+      highlightDay(dayOfMonth);
+    }
+
+    function addNewTodo() {
+      const input = document.getElementById('newTodoTitle');
+      if (!input.value.trim()) return;
+      todoItems.unshift({
+        id: Date.now(),
+        title: input.value.trim(),
+        time: `11月${selectedDay}日 · 待办`,
+        done: false,
+        color: '#2563eb'
+      });
+      input.value = '';
+      renderTodos();
+    }
+
+    function switchMainTab(tab) {
+      document.getElementById('tabBtnCountdown').classList.toggle('active', tab === 'countdown');
+      document.getElementById('tabBtnTodo').classList.toggle('active', tab === 'todo');
+      document.getElementById('countdownPanel').style.display = tab === 'countdown' ? 'flex' : 'none';
+      document.getElementById('todoPanel').style.display = tab === 'todo' ? 'flex' : 'none';
+    }
+
+    function toggleTheme() {
+      document.body.classList.toggle('dark');
+    }
+
+    function toggleSidebar() {
+      document.getElementById('appWindow').classList.toggle('collapsed-sidebar');
+    }
+
+    function toggleFloatingPill() {
+      document.getElementById('floatingPill').classList.toggle('open');
+    }
+
+    function openPosterModal(idx) {
+      const item = countdownEvents[idx] || countdownEvents[1];
+      document.getElementById('posterTitle').textContent = `${item.icon} ${item.title}`;
+      document.getElementById('posterDays').textContent = Math.abs(item.daysDiff);
+      document.getElementById('posterSub').textContent = item.daysDiff >= 0
+        ? `${item.subtitle} · 还有 ${item.daysDiff} 天 (${item.workdays} 个工作日)`
+        : `${item.subtitle} · 已经 ${Math.abs(item.daysDiff)} 天`;
+      document.getElementById('posterModal').classList.add('open');
+    }
+
+    function closePosterModal() {
+      document.getElementById('posterModal').classList.remove('open');
+    }
+
+    function changeMonth(delta) {
+      const title = document.getElementById('monthTitle');
+      title.textContent = delta > 0 ? '2026年 12月' : '2026年 11月';
+    }
+
+    // 专注番茄钟读秒
+    let focusSeconds = 25 * 60;
+    let focusInterval = null;
+    function toggleFocusTimer() {
+      const btn = document.getElementById('focusToggleBtn');
+      if (focusInterval) {
+        clearInterval(focusInterval);
+        focusInterval = null;
+        btn.textContent = '▶ 继续';
+      } else {
+        btn.textContent = '⏸ 暂停';
+        focusInterval = setInterval(() => {
+          if (focusSeconds > 0) focusSeconds--;
+          const m = String(Math.floor(focusSeconds / 60)).padStart(2, '0');
+          const s = String(focusSeconds % 60).padStart(2, '0');
+          const text = `${m}:${s}`;
+          document.getElementById('focusTimerDisplay').textContent = text;
+          const bigTimer = document.getElementById('bigFocusTimer');
+          if (bigTimer) bigTimer.textContent = text;
+          document.getElementById('menubarTimerText').textContent = `🔥 ${text}`;
+          document.getElementById('pillTimer').textContent = `🔥 ${text}`;
+        }, 1000);
+      }
+    }
+    function resetFocusTimer() {
+      if (focusInterval) clearInterval(focusInterval);
+      focusInterval = null;
+      focusSeconds = 25 * 60;
+      document.getElementById('focusTimerDisplay').textContent = '25:00';
+      document.getElementById('focusToggleBtn').textContent = '▶ 开始';
+    }
+
+    // 实时时钟更新
+    setInterval(() => {
+      const now = new Date();
+      const hh = String(now.getHours()).padStart(2, '0');
+      const mm = String(now.getMinutes()).padStart(2, '0');
+      const ss = String(now.getSeconds()).padStart(2, '0');
+      document.getElementById('liveClock').textContent = `${hh}:${mm}:${ss}`;
+    }, 1000);
+
+    // 28 图标与 8 色彩
+    const icons28 = [
+      '❤️', '★', '🎁', '🎂', '✈️', '🎓', '💼',
+      '🏠', '📖', '🎮', '☕', '🌙', '☀️', '🚩',
+      '🔔', '✨', '🍃', '❄️', '🔥', '🎵', '📷',
+      '🛒', '🐾', '🏃', '📅', '🕒', '⏳', '🏆'
+    ];
+    const colors8 = ['#f9572a', '#8b5cf6', '#2563eb', '#10b981', '#e11d48', '#d97706', '#0891b2', '#64748b'];
+
+    let addIcon = '❤️';
+    let addColor = '#f9572a';
+    let addIsLunar = false;
+    let addRepeat = '不重复';
+    let addIncludeToday = false;
+
+    function renderAddIcons() {
+      const grid = document.getElementById('iconGrid28');
+      if (!grid) return;
+      grid.innerHTML = '';
+      icons28.forEach(ic => {
+        const item = document.createElement('div');
+        item.className = 'icon-box-item' + (ic === addIcon ? ' selected' : '');
+        item.textContent = ic;
+        item.onclick = () => { addIcon = ic; renderAddIcons(); };
+        grid.appendChild(item);
+      });
+    }
+
+    function renderAddColors() {
+      const row = document.getElementById('colorCirclesRow');
+      if (!row) return;
+      row.innerHTML = '';
+      colors8.forEach(c => {
+        const btn = document.createElement('button');
+        btn.className = 'color-circle-btn' + (c === addColor ? ' selected' : '');
+        btn.style.backgroundColor = c;
+        btn.style.color = c;
+        btn.onclick = () => { addColor = c; renderAddColors(); };
+        row.appendChild(btn);
+      });
+
+      // 第 9 个彩虹吸管按钮
+      const dropperBtn = document.createElement('button');
+      dropperBtn.className = 'color-circle-btn';
+      dropperBtn.style.background = 'conic-gradient(red, yellow, lime, aqua, blue, magenta, red)';
+      dropperBtn.style.padding = '2px';
+      dropperBtn.innerHTML = '<span style="display:flex;align-items:center;justify-content:center;width:100%;height:100%;background:var(--bg-window);border-radius:50%;font-size:10px;">🖌️</span>';
+      dropperBtn.onclick = () => {
+        const input = document.createElement('input');
+        input.type = 'color';
+        input.value = addColor;
+        input.onchange = (e) => {
+          addColor = e.target.value;
+          renderAddColors();
+        };
+        input.click();
+      };
+      row.appendChild(dropperBtn);
+    }
+
+    function openAddEventPane() {
+      document.getElementById('countdownPanel').style.display = 'none';
+      document.getElementById('addEventPane').classList.add('active');
+      renderAddIcons();
+      renderAddColors();
+    }
+
+    function closeAddEventPane() {
+      document.getElementById('addEventPane').classList.remove('active');
+      document.getElementById('countdownPanel').style.display = 'flex';
+    }
+
+    function toggleAddCalMode(isLunar) {
+      addIsLunar = isLunar;
+      document.getElementById('btnCalSolar').classList.toggle('active', !isLunar);
+      document.getElementById('btnCalLunar').classList.toggle('active', isLunar);
+      const hint = document.getElementById('addDateHint');
+      hint.textContent = isLunar ? '目标日期为 2026 年农历十月初五，' + (addRepeat==='不重复'?'不会重复。':'按'+addRepeat+'重复。')
+                                 : '目标日期为 2026 年11月13日，' + (addRepeat==='不重复'?'不会重复。':'按'+addRepeat+'重复。');
+    }
+
+    function setAddRepeat(rep, el) {
+      addRepeat = rep;
+      el.parentElement.querySelectorAll('.seg-btn').forEach(b => b.classList.remove('active'));
+      el.classList.add('active');
+      toggleAddCalMode(addIsLunar);
+    }
+
+    function toggleIncludeToday(el) {
+      addIncludeToday = !addIncludeToday;
+      document.getElementById('includeTodayCheck').textContent = addIncludeToday ? '✓' : '';
+    }
+
+    function confirmDetailedAdd() {
+      const titleInput = document.getElementById('detailedEventTitle');
+      const title = titleInput.value.trim() || '新倒数日';
+      countdownEvents.unshift({
+        id: Date.now(),
+        title,
+        subtitle: addIsLunar ? '2026年 农历十月初五' : '2026年11月13日',
+        dayOfMonth: 13,
+        daysDiff: addIncludeToday ? 12 : 11,
+        workdays: 8,
+        category: 'custom',
+        icon: addIcon,
+        iconBg: addColor + '20',
+        color: addColor,
+        progress: 10
+      });
+      titleInput.value = '';
+      closeAddEventPane();
+      renderCountdowns();
+      highlightDay(13);
+    }
+
+    renderCalendar();
+    renderCountdowns();
+    renderTodos();
+  </script>
+</body>
+</html>
