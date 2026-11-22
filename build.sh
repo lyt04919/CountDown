@@ -8,15 +8,14 @@ if [ -f "Resources/AppIcon.icns" ]; then
   cp "Resources/AppIcon.icns" "CountDown.app/Contents/Resources/AppIcon.icns"
 fi
 
-SDK_PATH="/Library/Developer/CommandLineTools/SDKs/MacOSX15.2.sdk"
-if [ ! -d "$SDK_PATH" ]; then
-  SDK_PATH="$(xcrun --show-sdk-path)"
-fi
+SDK_PATH="$(xcrun --show-sdk-path)"
+ARCH="$(uname -m)"
+TARGET_TRIPLE="${ARCH}-apple-macosx14.0"
 
-echo "🔨 正在编译原生 SwiftUI 倒数日历主程序 CountDown.app ..."
+echo "🔨 正在编译原生 SwiftUI 倒数日历主程序 CountDown.app ($TARGET_TRIPLE) ..."
 swiftc -O -parse-as-library \
   -sdk "$SDK_PATH" \
-  -target arm64-apple-macosx14.0 \
+  -target "$TARGET_TRIPLE" \
   Sources/CountDown/Models/*.swift \
   Sources/CountDown/Services/*.swift \
   Sources/CountDown/ViewModels/*.swift \
@@ -84,7 +83,7 @@ EOF
 
 swiftc -O -parse-as-library \
   -sdk "$SDK_PATH" \
-  -target arm64-apple-macosx14.0 \
+  -target "$TARGET_TRIPLE" \
   -module-name CountDownWidgetExtension \
   -emit-const-values \
   -const-gather-protocols-list "$PROTOCOLS_JSON" \
@@ -95,7 +94,7 @@ swiftc -O -parse-as-library \
 
 swiftc -O \
   -sdk "$SDK_PATH" \
-  -target arm64-apple-macosx14.0 \
+  -target "$TARGET_TRIPLE" \
   "$WIDGET_TMP/WidgetDataPayload.o" \
   "$WIDGET_TMP/CountDownWidget.o" \
   -o "$WIDGET_APPEX/Contents/MacOS/CountDownWidgetExtension"
@@ -110,15 +109,20 @@ if [ -n "$METADATA_PROCESSOR" ] && [ -x "$METADATA_PROCESSOR" ]; then
     "$PWD/$WIDGET_TMP/WidgetDataPayload.swiftconstvalues" \
     "$PWD/$WIDGET_TMP/CountDownWidget.swiftconstvalues" > "$WIDGET_TMP/constvals.txt"
 
+  XCODE_VER="$(xcodebuild -version 2>/dev/null | awk '/Build version/ {print $3}')"
+  if [ -z "$XCODE_VER" ]; then
+    XCODE_VER="16A242d"
+  fi
+
   "$METADATA_PROCESSOR" \
     --output "$WIDGET_APPEX/Contents/Resources" \
     --toolchain-dir "$TOOLCHAIN_DIR" \
     --module-name CountDownWidgetExtension \
     --sdk-root "$SDK_PATH" \
-    --xcode-version 16A242d \
+    --xcode-version "$XCODE_VER" \
     --platform-family macOS \
     --deployment-target 14.0 \
-    --target-triple arm64-apple-macosx14.0 \
+    --target-triple "$TARGET_TRIPLE" \
     --source-file-list "$WIDGET_TMP/sources.txt" \
     --swift-const-vals-list "$WIDGET_TMP/constvals.txt" \
     --force >/dev/null
@@ -133,5 +137,16 @@ touch CountDown.app
 pluginkit -a "$WIDGET_APPEX" 2>/dev/null || true
 /System/Library/Frameworks/CoreServices.framework/Frameworks/LaunchServices.framework/Support/lsregister -f -R -trusted CountDown.app 2>/dev/null || true
 
-echo "✅ 编译完成！包含主应用与桌面小组件。"
+echo "🧪 正在运行单元测试 AppleSyncTests ..."
+swiftc -sdk "$SDK_PATH" -target "$TARGET_TRIPLE" \
+  Sources/CountDown/Services/LunarCalendarHelper.swift \
+  Sources/CountDown/Services/ChinaHolidayService.swift \
+  Sources/CountDown/Models/CountdownModels.swift \
+  Sources/CountDown/Services/AppleSyncLedger.swift \
+  Sources/CountDown/Services/AppleSyncPlanner.swift \
+  Tests/AppleSyncTests.swift \
+  -o .build/AppleSyncTests
+./.build/AppleSyncTests
+
+echo "✅ 编译与测试全部完成！包含主应用与桌面小组件。"
 echo "👉 可直接运行: open CountDown.app"

@@ -521,6 +521,14 @@ public enum WidgetCalendarMath {
 
     public static func stateStorageURL() -> URL {
         let appSupport = FileManager.default.urls(for: .applicationSupportDirectory, in: .userDomainMask).first!
-        return appSupport.appendingPathComponent("CountDownWorkbench/state_v1.json")
+        let unifiedURL = appSupport.appendingPathComponent("CountDown/state_v1.json")
+        if FileManager.default.fileExists(atPath: unifiedURL.path) {
+            return unifiedURL
+        }
+        let legacyURL = appSupport.appendingPathComponent("CountDownWorkbench/state_v1.json")
+        if FileManager.default.fileExists(atPath: legacyURL.path) {
+            return legacyURL
+        }
+        return unifiedURL
     }
 }

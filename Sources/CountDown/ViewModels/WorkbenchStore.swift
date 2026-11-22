@@ -258,10 +258,12 @@ final class WorkbenchStore: ObservableObject {
         self.todoDraftDate = today
 
         let appSupport = FileManager.default.urls(for: .applicationSupportDirectory, in: .userDomainMask).first!
-        let dir = appSupport.appendingPathComponent("CountDownWorkbench", isDirectory: true)
+        let dir = appSupport.appendingPathComponent("CountDown", isDirectory: true)
+        let legacyDir = appSupport.appendingPathComponent("CountDownWorkbench", isDirectory: true)
         try? FileManager.default.createDirectory(at: dir, withIntermediateDirectories: true)
         self.storageURL = dir.appendingPathComponent("state_v1.json")
         self.preferencesURL = dir.appendingPathComponent("preferences.json")
+        migrateLegacyStorageIfNeeded(from: legacyDir, to: dir)
 
         UNUserNotificationCenter.current().delegate = AppNotificationDelegate.shared
         loadPreferences()
@@ -1529,13 +1531,35 @@ final class WorkbenchStore: ObservableObject {
         var lastFocusRecordDate: String?
     }
 
+    private func migrateLegacyStorageIfNeeded(from legacyDir: URL, to targetDir: URL) {
+        let fm = FileManager.default
+        for fileName in ["state_v1.json", "preferences.json"] {
+            let legacyFile = legacyDir.appendingPathComponent(fileName)
+            let targetFile = targetDir.appendingPathComponent(fileName)
+            if !fm.fileExists(atPath: targetFile.path) && fm.fileExists(atPath: legacyFile.path) {
+                do {
+                    try fm.copyItem(at: legacyFile, to: targetFile)
+                } catch {
+                    NSLog("[CountDown] 迁移旧存储文件 %@ 失败: %@", fileName, error.localizedDescription)
+                }
+            }
+        }
+    }
+
     private func saveToDisk() {
         let bundle = PersistedBundle(countdowns: countdowns, todos: todos)
         let targetURL = storageURL
-        if let data = try? JSONEncoder().encode(bundle) {
+        do {
+            let data = try JSONEncoder().encode(bundle)
             DispatchQueue.global(qos: .utility).async {
-                try? data.write(to: targetURL)
+                do {
+                    try data.write(to: targetURL, options: .atomic)
+                } catch {
+                    NSLog("[CountDown] 写入 state_v1.json 失败: %@", error.localizedDescription)
+                }
             }
+        } catch {
+            NSLog("[CountDown] 编码 state_v1.json 失败: %@", error.localizedDescription)
         }
         scheduleWidgetExport()
     }
@@ -1728,8 +1752,11 @@ final class WorkbenchStore: ObservableObject {
             focusTotalMinutesToday: focusTotalMinutesToday,
             lastFocusRecordDate: lastFocusRecordDate.isEmpty ? todayDateString : lastFocusRecordDate
         )
-        if let data = try? JSONEncoder().encode(pref) {
-            try? data.write(to: preferencesURL)
+        do {
+            let data = try JSONEncoder().encode(pref)
+            try data.write(to: preferencesURL, options: .atomic)
+        } catch {
+            NSLog("[CountDown] 保存偏好设置失败: %@", error.localizedDescription)
         }
     }
 
@@ -1770,12 +1797,21 @@ final class WorkbenchStore: ObservableObject {
     }
 
     private func loadOrSeedDefaultData(referenceToday: Date) {
-        if let data = try? Data(contentsOf: storageURL),
-           let decoded = try? JSONDecoder().decode(PersistedBundle.self, from: data),
-           !decoded.countdowns.isEmpty {
-            self.countdowns = decoded.countdowns
-            self.todos = decoded.todos
-            return
+        if FileManager.default.fileExists(atPath: storageURL.path) {
+            do {
+                let data = try Data(contentsOf: storageURL)
+                let decoded = try JSONDecoder().decode(PersistedBundle.self, from: data)
+                if !decoded.countdowns.isEmpty || !decoded.todos.isEmpty {
+                    self.countdowns = decoded.countdowns
+                    self.todos = decoded.todos
+                    return
+                }
+            } catch {
+                let backupName = "state_v1.backup.\(Int(Date().timeIntervalSince1970)).json"
+                let backupURL = storageURL.deletingLastPathComponent().appendingPathComponent(backupName)
+                try? FileManager.default.copyItem(at: storageURL, to: backupURL)
+                NSLog("[CountDown] 读取 state_v1.json 失败（已备份至 %@）: %@", backupName, error.localizedDescription)
+            }
         }
 
         let cal = Calendar(identifier: .gregorian)
