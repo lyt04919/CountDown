@@ -13,7 +13,7 @@ struct MinimalistDarkTimerView: View {
             return store.currentPomodoroPhase == .focus ? "保持深度心流..." : "放松身心，稍作休息..."
         }
         if store.focusRemainingSeconds <= 0 || store.focusCompletedCelebration {
-            return store.currentPomodoroPhase == .focus ? "专注已完成 🎉" : "休息时间结束"
+            return store.currentPomodoroPhase == .focus ? "专注已完成" : "休息时间结束"
         }
         if store.focusRemainingSeconds < store.currentPhaseTotalSeconds {
             return "已暂停"
@@ -198,7 +198,7 @@ struct ZenModeOverlayView: View {
                                     .foregroundStyle(.white)
                                     .padding(.horizontal, 8)
                                     .padding(.vertical, 3)
-                                    .background(Capsule().fill(Color(hex: "#10B981")))
+                                    .background(Capsule().fill(AppThemeTokens.Palette.sageGreen))
                                 }
                                 .buttonStyle(.plain)
 
@@ -217,7 +217,7 @@ struct ZenModeOverlayView: View {
                             .padding(.horizontal, 12)
                             .padding(.vertical, 6)
                             .background(Capsule().fill(Color.white.opacity(0.08)))
-                            .overlay(Capsule().strokeBorder(Color.white.opacity(0.12), lineWidth: 0.8))
+                            .capsuleBorder(Color.white.opacity(0.12), lineWidth: 0.8)
                         }
 
                         Spacer()
@@ -236,7 +236,7 @@ struct ZenModeOverlayView: View {
                             .padding(.horizontal, 12)
                             .padding(.vertical, 6)
                             .background(Capsule().fill(Color.white.opacity(0.08)))
-                            .overlay(Capsule().strokeBorder(Color.white.opacity(0.12), lineWidth: 0.8))
+                            .capsuleBorder(Color.white.opacity(0.12), lineWidth: 0.8)
                         }
                         .buttonStyle(.plain)
                         .help("退出全屏沉浸模式 (按 ESC 键即可)")
@@ -316,7 +316,7 @@ struct ZenModeOverlayView: View {
                     .padding(.horizontal, 14)
                     .padding(.vertical, 7)
                     .background(.ultraThinMaterial, in: Capsule())
-                    .overlay(Capsule().strokeBorder(Color.white.opacity(0.12), lineWidth: 0.8))
+                    .capsuleBorder(Color.white.opacity(0.12), lineWidth: 0.8)
                     .shadow(color: Color.black.opacity(0.4), radius: 16, y: 8)
                     .padding(.bottom, 38)
                     .opacity(isControlsVisible ? 1.0 : 0.0)

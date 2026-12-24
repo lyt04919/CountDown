@@ -2,6 +2,7 @@ import SwiftUI
 
 // MARK: - 1:1 还原设计图的「添加/编辑倒数日」全景视图
 struct AddOrEditCountdownView: View {
+    @Environment(\.appTheme) private var theme
     @ObservedObject var store: WorkbenchStore
     var initialEvent: CountdownEvent? = nil
     var initialDate: Date? = nil
@@ -13,7 +14,7 @@ struct AddOrEditCountdownView: View {
     @State private var title: String = ""
     @State private var selectedCategory: EventCategory = .custom
     @State private var selectedIcon: String = "heart.fill"
-    @State private var selectedColorHex: String = "#F9572A"
+    @State private var selectedColorHex: String = "#B85D3B"
 
     // 日期与公农历选择
     @State private var isLunar: Bool = false
@@ -23,6 +24,8 @@ struct AddOrEditCountdownView: View {
 
     // 农历独立选择
     @State private var selectedLunarMonth: Int = 10
+    @State private var isLeapMonth = false
+    @State private var repeatRule: RepeatRule = .none
     @State private var selectedLunarDay: Int = 5
 
     @State private var includesToday: Bool = false
@@ -36,7 +39,7 @@ struct AddOrEditCountdownView: View {
     @State private var reminderTimeHour: Int = 9
 
     // 自定义颜色吸管选择
-    @State private var customColor: Color = Color(hex: "#F9572A")
+    @State private var customColor: Color = Color(hex: "#B85D3B")
     @State private var isCustomColorActive: Bool = false
 
     // 28 个精致图标矩阵 (4行 × 7列，严格对齐参考图)
@@ -47,17 +50,8 @@ struct AddOrEditCountdownView: View {
         ["cart.fill", "pawprint.fill", "figure.run", "calendar", "clock.fill", "hourglass", "trophy.fill"]
     ]
 
-    // 预设 8 色调色板
-    private let presetColors: [String] = [
-        "#F9572A", // 橙红 (默认选中)
-        "#8B5CF6", // 紫
-        "#2563EB", // 蓝
-        "#10B981", // 翠绿
-        "#E11D48", // 玫瑰红
-        "#D97706", // 琥珀黄
-        "#0891B2", // 湖蓝
-        "#64748B"  // 高级灰
-    ]
+    // 预设 8 色暖书卷和谐调色板
+    private let presetColors: [String] = AppThemeTokens.Palette.editorialHexes
 
     init(
         store: WorkbenchStore,
@@ -85,16 +79,18 @@ struct AddOrEditCountdownView: View {
         _title = State(initialValue: initialEvent?.title ?? "")
         _selectedCategory = State(initialValue: initialEvent?.category ?? .custom)
         _selectedIcon = State(initialValue: initialEvent?.icon ?? "heart.fill")
-        _selectedColorHex = State(initialValue: initialEvent?.colorHex ?? "#F9572A")
+        _selectedColorHex = State(initialValue: initialEvent?.colorHex ?? "#B85D3B")
         _includesToday = State(initialValue: initialEvent?.includesToday ?? false)
         _isPinned = State(initialValue: initialEvent?.isPinned ?? false)
         _isLunar = State(initialValue: initialEvent?.isLunar ?? false)
 
-        _selectedYear = State(initialValue: y)
+        _selectedYear = State(initialValue: initialEvent?.isLunar == true ? lunarComps.year : y)
         _selectedMonth = State(initialValue: m)
         _selectedDay = State(initialValue: d)
 
         _selectedLunarMonth = State(initialValue: lunarComps.month)
+        _repeatRule = State(initialValue: initialEvent?.repeatRule ?? .none)
+        _isLeapMonth = State(initialValue: lunarComps.isLeap)
         _selectedLunarDay = State(initialValue: lunarComps.day)
 
         _reminderEnabled = State(initialValue: initialEvent?.reminderEnabled ?? false)
@@ -112,12 +108,13 @@ struct AddOrEditCountdownView: View {
                 .padding(.top, isCompact ? 10 : 16)
                 .padding(.bottom, isCompact ? 8 : 12)
 
-            Divider()
-                .overlay(Color.primary.opacity(0.06))
+            Rectangle()
+                .fill(theme.hairline)
+                .frame(height: 1)
 
             // 2. 表单核心滚动内容
-            ScrollView(.vertical, showsIndicators: false) {
-                VStack(alignment: .leading, spacing: isCompact ? 12 : 16) {
+            ScrollView(.vertical, showsIndicators: true) {
+                VStack(alignment: .leading, spacing: isCompact ? 9 : 16) {
                     // 事件标题输入框
                     titleInputField
 
@@ -134,24 +131,35 @@ struct AddOrEditCountdownView: View {
                     colorSelectionSection
                 }
                 .padding(.horizontal, isCompact ? 12 : 16)
-                .padding(.vertical, isCompact ? 10 : 14)
+                .padding(.vertical, isCompact ? 8 : 14)
             }
             .frame(maxWidth: .infinity, maxHeight: .infinity)
+            .overlay(alignment: .bottom) {
+                LinearGradient(
+                    colors: [theme.canvas.opacity(0.0), theme.canvas.opacity(0.92)],
+                    startPoint: .top,
+                    endPoint: .bottom
+                )
+                .frame(height: 18)
+                .allowsHitTesting(false)
+            }
 
-            Divider()
-                .overlay(Color.primary.opacity(0.06))
+            Rectangle()
+                .fill(theme.hairline)
+                .frame(height: 1)
 
             // 3. 底部固定操作栏 ([取消] [保存])
             bottomActionsBar
                 .padding(.horizontal, isCompact ? 12 : 16)
                 .padding(.vertical, isCompact ? 8 : 12)
-                .background(Color.primary.opacity(store.isDarkMode ? 0.04 : 0.02))
+                .background(theme.surface())
         }
         .frame(maxWidth: .infinity, maxHeight: .infinity)
         .background(
             RoundedRectangle(cornerRadius: isCompact ? 0 : 18, style: .continuous)
-                .fill(Color.primary.opacity(store.isDarkMode ? 0.03 : 0.015))
+                .fill(theme.canvas)
         )
+        .tint(theme.accent)
     }
 
     // MARK: - 1. 顶部标题栏 (< 添加倒数日)
@@ -160,15 +168,15 @@ struct AddOrEditCountdownView: View {
             Button(action: onCancel) {
                 HStack(spacing: isCompact ? 5 : 6) {
                     Image(systemName: "chevron.left")
-                        .font(.system(size: isCompact ? 13 : 14, weight: .bold))
-                        .foregroundStyle(.primary)
+                        .font(.system(size: isCompact ? 12 : 13, weight: .bold))
+                        .foregroundStyle(theme.accent)
 
                     Text(initialEvent == nil ? "添加倒数日" : "编辑倒数日")
-                        .font(.system(size: isCompact ? 15 : 17, weight: .bold))
-                        .foregroundStyle(.primary)
+                        .font(theme.titleFont(size: isCompact ? 15.5 : 17.5, weight: .semibold))
+                        .foregroundStyle(theme.inkPrimary)
                 }
             }
-            .buttonStyle(.plain)
+            .buttonStyle(.tactile)
 
             Spacer()
 
@@ -176,20 +184,21 @@ struct AddOrEditCountdownView: View {
             Button(action: { isPinned.toggle() }) {
                 Image(systemName: isPinned ? "pin.fill" : "pin")
                     .font(.system(size: isCompact ? 12 : 13, weight: .medium))
-                    .foregroundStyle(isPinned ? Color(hex: "#F59E0B") : .secondary)
+                    .foregroundStyle(isPinned ? theme.ochreAmber : theme.inkSecondary)
                     .frame(width: isCompact ? 26 : 28, height: isCompact ? 26 : 28)
                     .background(
-                        Circle().fill(isPinned ? Color(hex: "#F59E0B").opacity(0.15) : Color.primary.opacity(0.05))
+                        Circle().fill(isPinned ? theme.ochreAmber.opacity(0.16) : theme.pillInactive)
                     )
             }
-            .buttonStyle(.plain)
+            .buttonStyle(.tactile)
             .help("置顶此倒数日")
         }
     }
 
     // MARK: - 2. 标题输入框
     private var titleInputField: some View {
-        VStack(alignment: .leading, spacing: isCompact ? 5 : 6) {
+        let accent = theme.accent
+        return VStack(alignment: .leading, spacing: isCompact ? 5 : 6) {
             HStack(spacing: 8) {
                 TextField("输入倒数日名称（如：考研、结婚纪念日）...", text: $title)
                     .textFieldStyle(.plain)
@@ -199,20 +208,20 @@ struct AddOrEditCountdownView: View {
                     Button(action: { title = "" }) {
                         Image(systemName: "xmark.circle.fill")
                             .font(.system(size: isCompact ? 11 : 12))
-                            .foregroundStyle(.secondary)
+                            .foregroundStyle(theme.inkSecondary)
                     }
-                    .buttonStyle(.plain)
+                    .buttonStyle(.tactile)
                 }
             }
             .padding(.horizontal, isCompact ? 10 : 12)
             .padding(.vertical, isCompact ? 7 : 9)
             .background(
-                RoundedRectangle(cornerRadius: isCompact ? 9 : 12, style: .continuous)
-                    .fill(Color.primary.opacity(store.isDarkMode ? 0.08 : 0.045))
+                RoundedRectangle(cornerRadius: isCompact ? 10 : 12, style: .continuous)
+                    .fill(theme.surface())
             )
             .overlay(
-                RoundedRectangle(cornerRadius: isCompact ? 9 : 12, style: .continuous)
-                    .strokeBorder(Color.white.opacity(store.isDarkMode ? 0.1 : 0.65), lineWidth: 1)
+                RoundedRectangle(cornerRadius: isCompact ? 10 : 12, style: .continuous)
+                    .strokeBorder(theme.hairline, lineWidth: 1)
             )
 
             // 分类快捷标签胶囊
@@ -228,14 +237,14 @@ struct AddOrEditCountdownView: View {
                         }) {
                             Text(cat.rawValue)
                                 .font(.system(size: isCompact ? 10.5 : 11, weight: isSel ? .semibold : .regular))
-                                .foregroundStyle(isSel ? Color(hex: "#2563EB") : .secondary)
-                                .padding(.horizontal, isCompact ? 7 : 8)
-                                .padding(.vertical, isCompact ? 2.5 : 3)
+                                .foregroundStyle(isSel ? theme.onAccent : theme.inkSecondary)
+                                .padding(.horizontal, isCompact ? 8 : 9)
+                                .padding(.vertical, isCompact ? 3 : 3.5)
                                 .background(
-                                    Capsule().fill(isSel ? Color(hex: "#2563EB").opacity(0.12) : Color.primary.opacity(0.04))
+                                    Capsule().fill(isSel ? accent : theme.pillInactive)
                                 )
                         }
-                        .buttonStyle(.plain)
+                        .buttonStyle(.tactile)
                     }
                 }
             }
@@ -246,12 +255,13 @@ struct AddOrEditCountdownView: View {
     private var iconSelectionSection: some View {
         VStack(alignment: .leading, spacing: isCompact ? 6 : 10) {
             Text("图标")
-                .font(.system(size: isCompact ? 12 : 13, weight: .semibold))
-                .foregroundStyle(.secondary)
+                .font(theme.eyebrowFont(size: 10.5, weight: .semibold))
+                .tracking(1.2)
+                .foregroundStyle(theme.inkSecondary)
 
-            VStack(spacing: isCompact ? 5 : 8) {
+            VStack(spacing: isCompact ? 4 : 8) {
                 ForEach(0..<iconMatrix.count, id: \.self) { rowIdx in
-                    HStack(spacing: isCompact ? 5 : 8) {
+                    HStack(spacing: isCompact ? 4 : 8) {
                         ForEach(iconMatrix[rowIdx], id: \.self) { iconName in
                             let isSelected = selectedIcon == iconName
                             let themeColor = Color(hex: selectedColorHex)
@@ -260,25 +270,25 @@ struct AddOrEditCountdownView: View {
                                 selectedIcon = iconName
                             }) {
                                 ZStack {
-                                    RoundedRectangle(cornerRadius: isCompact ? 8 : 10, style: .continuous)
+                                    RoundedRectangle(cornerRadius: isCompact ? 7 : 10, style: .continuous)
                                         .fill(isSelected
-                                              ? themeColor.opacity(store.isDarkMode ? 0.22 : 0.12)
-                                              : Color.primary.opacity(store.isDarkMode ? 0.08 : 0.045)
+                                              ? themeColor.opacity(store.isDarkMode ? 0.24 : 0.14)
+                                              : theme.surface()
                                         )
-                                        .frame(height: isCompact ? 30 : 38)
+                                        .frame(height: isCompact ? 24 : 38)
                                         .frame(maxWidth: .infinity)
 
                                     Image(systemName: iconName)
-                                        .font(.system(size: isCompact ? 13 : 15, weight: .medium))
-                                        .foregroundStyle(isSelected ? themeColor : Color.primary.opacity(0.65))
+                                        .font(.system(size: isCompact ? 12 : 15, weight: .medium))
+                                        .foregroundStyle(isSelected ? themeColor : theme.inkSecondary)
                                 }
                                 .overlay(
                                     RoundedRectangle(cornerRadius: isCompact ? 8 : 10, style: .continuous)
-                                        .strokeBorder(isSelected ? themeColor.opacity(0.85) : Color.clear, lineWidth: 1.5)
+                                        .strokeBorder(isSelected ? themeColor : theme.hairline, lineWidth: isSelected ? 1.5 : 0.8)
                                 )
                                 .contentShape(Rectangle())
                             }
-                            .buttonStyle(.plain)
+                            .buttonStyle(.tactile)
                         }
                     }
                 }
@@ -288,20 +298,18 @@ struct AddOrEditCountdownView: View {
 
     // MARK: - 4. 日期选择区
     private var dateSelectionSection: some View {
-        VStack(alignment: .leading, spacing: isCompact ? 8 : 12) {
+        let accent = theme.accent
+        return VStack(alignment: .leading, spacing: isCompact ? 8 : 12) {
             Text("日期")
-                .font(.system(size: isCompact ? 12 : 13, weight: .semibold))
-                .foregroundStyle(.secondary)
+                .font(theme.eyebrowFont(size: 10.5, weight: .semibold))
+                .tracking(1.2)
+                .foregroundStyle(theme.inkSecondary)
 
             // 公历 / 农历 胶囊分段控制器
-            HStack(spacing: 0) {
+            HStack(spacing: 3) {
                 Button(action: {
                     withAnimation(.spring(response: 0.25, dampingFraction: 0.8)) {
-                        let gDate = LunarCalendarHelper.gregorianDateFromLunar(
-                            lunarYear: selectedYear,
-                            lunarMonth: selectedLunarMonth,
-                            lunarDay: selectedLunarDay
-                        )
+                        guard isLunar, let gDate = selectedDate else { return }
                         let cal = Calendar.current
                         selectedYear = cal.component(.year, from: gDate)
                         selectedMonth = cal.component(.month, from: gDate)
@@ -310,99 +318,121 @@ struct AddOrEditCountdownView: View {
                     }
                 }) {
                     Text("公历")
-                        .font(.system(size: isCompact ? 12 : 13, weight: !isLunar ? .bold : .medium))
-                        .foregroundStyle(!isLunar ? Color(hex: "#2563EB") : .secondary)
+                        .font(.system(size: isCompact ? 12 : 13, weight: !isLunar ? .semibold : .medium))
+                        .foregroundStyle(!isLunar ? theme.onAccent : theme.inkSecondary)
                         .frame(maxWidth: .infinity)
-                        .padding(.vertical, isCompact ? 5 : 7)
+                        .padding(.vertical, isCompact ? 5 : 6.5)
                         .background(
-                            RoundedRectangle(cornerRadius: isCompact ? 7 : 9, style: .continuous)
-                                .fill(!isLunar ? Color(hex: "#2563EB").opacity(store.isDarkMode ? 0.25 : 0.16) : Color.clear)
+                            Capsule()
+                                .fill(!isLunar ? accent : Color.clear)
                         )
                         .contentShape(Rectangle())
                 }
-                .buttonStyle(.plain)
+                .buttonStyle(.tactile)
 
                 Button(action: {
                     withAnimation(.spring(response: 0.25, dampingFraction: 0.8)) {
-                        let cur = makeCurrentDate()
+                        guard !isLunar, let cur = selectedDate else { return }
                         let lComps = LunarCalendarHelper.lunarComponents(from: cur)
                         selectedYear = lComps.year
                         selectedLunarMonth = lComps.month
                         selectedLunarDay = lComps.day
+                        isLeapMonth = lComps.isLeap
                         isLunar = true
                     }
                 }) {
                     Text("农历")
-                        .font(.system(size: isCompact ? 12 : 13, weight: isLunar ? .bold : .medium))
-                        .foregroundStyle(isLunar ? Color(hex: "#2563EB") : .secondary)
+                        .font(.system(size: isCompact ? 12 : 13, weight: isLunar ? .semibold : .medium))
+                        .foregroundStyle(isLunar ? theme.onAccent : theme.inkSecondary)
                         .frame(maxWidth: .infinity)
-                        .padding(.vertical, isCompact ? 5 : 7)
+                        .padding(.vertical, isCompact ? 5 : 6.5)
                         .background(
-                            RoundedRectangle(cornerRadius: isCompact ? 7 : 9, style: .continuous)
-                                .fill(isLunar ? Color(hex: "#2563EB").opacity(store.isDarkMode ? 0.25 : 0.16) : Color.clear)
+                            Capsule()
+                                .fill(isLunar ? accent : Color.clear)
                         )
                         .contentShape(Rectangle())
                 }
-                .buttonStyle(.plain)
+                .buttonStyle(.tactile)
             }
-            .padding(isCompact ? 2.5 : 3)
+            .padding(3)
             .background(
-                RoundedRectangle(cornerRadius: isCompact ? 9 : 11, style: .continuous)
-                    .fill(Color.primary.opacity(store.isDarkMode ? 0.08 : 0.05))
+                Capsule()
+                    .fill(theme.pillInactive)
             )
 
-            // 内嵌日历盘与农历选择器（彻底告别系统弹出长菜单与数字逗号）
             if !isLunar {
                 gregorianMiniCalendarView
             } else {
                 lunarPickerView
             }
 
-            // 实时效果预览条（直观展示“第 N 天 · 距 100 天还有 X 天”或“距离目标日还有 X 天”）
+            Picker("重复", selection: $repeatRule) {
+                ForEach(RepeatRule.allCases) { rule in
+                    Text(rule.rawValue).tag(rule)
+                }
+            }
+
             dynamicPreviewBanner
 
-            // 「包含当天 / 起始日计为第 1 天」圆角复选框
             Button(action: { includesToday.toggle() }) {
                 HStack(spacing: isCompact ? 6 : 8) {
                     ZStack {
                         RoundedRectangle(cornerRadius: isCompact ? 4.5 : 5, style: .continuous)
-                            .fill(includesToday ? Color(hex: "#2563EB") : Color.primary.opacity(0.12))
+                            .fill(includesToday ? accent : theme.pillInactive)
                             .frame(width: isCompact ? 15 : 17, height: isCompact ? 15 : 17)
 
                         if includesToday {
                             Image(systemName: "checkmark")
                                 .font(.system(size: isCompact ? 9 : 10, weight: .bold))
-                                .foregroundStyle(.white)
+                                .foregroundStyle(theme.onAccent)
                         }
                     }
 
-                    Text(isCurrentSelectionPastOrAnniversary ? "起始日计为第 1 天（显示为“第 N 天”）" : "包含当天（目标日多计 1 天）")
+                    Text(usesMilestoneReminders ? "起始日计为第 1 天（显示为“第 N 天”）" : "包含当天（目标日多计 1 天）")
                         .font(.system(size: isCompact ? 11.5 : 12.5, weight: .medium))
-                        .foregroundStyle(.primary)
+                        .foregroundStyle(theme.inkPrimary)
                 }
                 .contentShape(Rectangle())
             }
-            .buttonStyle(.plain)
+            .buttonStyle(.tactile)
             .padding(.top, 1)
         }
     }
 
     // 构建当前表单状态的临时预览模型
-    private var currentPreviewEvent: CountdownEvent {
-        let targetDate: Date = !isLunar
-            ? makeCurrentDate()
-            : LunarCalendarHelper.gregorianDateFromLunar(
-                lunarYear: selectedYear,
-                lunarMonth: selectedLunarMonth,
-                lunarDay: selectedLunarDay
-            )
+    private var selectedDate: Date? {
+        if isLunar {
+            return lunarDate(day: selectedLunarDay, isLeap: isLeapMonth)
+        }
+        return Calendar(identifier: .gregorian).date(from: DateComponents(
+            year: selectedYear, month: selectedMonth, day: selectedDay
+        ))
+    }
+
+    private func lunarDate(day: Int, isLeap: Bool) -> Date? {
+        LunarCalendarHelper.gregorianDateFromLunar(
+            lunarYear: selectedYear, lunarMonth: selectedLunarMonth, lunarDay: day, isLeap: isLeap
+        )
+    }
+
+    private var lunarDayCount: Int {
+        lunarDate(day: 30, isLeap: isLeapMonth) == nil ? 29 : 30
+    }
+
+    private func normalizeLunarSelection() {
+        if isLeapMonth && lunarDate(day: 1, isLeap: true) == nil { isLeapMonth = false }
+        selectedLunarDay = min(selectedLunarDay, lunarDayCount)
+    }
+
+    private var currentPreviewEvent: CountdownEvent? {
+        guard let targetDate = selectedDate else { return nil }
         return CountdownEvent(
             title: title,
             subtitle: "",
             targetDate: targetDate,
             startDate: targetDate,
             category: selectedCategory,
-            repeatRule: .none,
+            repeatRule: repeatRule,
             icon: selectedIcon,
             colorHex: selectedColorHex,
             isPinned: isPinned,
@@ -411,13 +441,18 @@ struct AddOrEditCountdownView: View {
         )
     }
 
-    private var isCurrentSelectionPastOrAnniversary: Bool {
-        let ev = currentPreviewEvent
-        return ev.isElapsedAnniversary(from: store.nowDate) || selectedCategory == .anniversary
+    private var usesMilestoneReminders: Bool {
+        currentPreviewEvent?.usesMilestoneReminders(from: store.nowDate) ?? false
     }
 
+    @ViewBuilder
     private var dynamicPreviewBanner: some View {
-        let ev = currentPreviewEvent
+        if let ev = currentPreviewEvent {
+            previewBanner(for: ev)
+        }
+    }
+
+    private func previewBanner(for ev: CountdownEvent) -> some View {
         let isAnniv = ev.isElapsedAnniversary(from: store.nowDate)
         let themeColor = Color(hex: selectedColorHex)
 
@@ -463,91 +498,83 @@ struct AddOrEditCountdownView: View {
     }
 
     private var gregorianMiniCalendarView: some View {
-        VStack(spacing: isCompact ? 6 : 8) {
-            // 顶部导航：[«] [<] 2026年 11月 [>] [»] [今天]
+        let accent = theme.accent
+        return VStack(spacing: isCompact ? 6 : 8) {
             HStack(spacing: 3) {
-                // 上一年
                 Button(action: { changeYear(by: -1) }) {
                     Image(systemName: "chevron.left.2")
                         .font(.system(size: 9.5, weight: .bold))
-                        .foregroundStyle(.secondary)
+                        .foregroundStyle(theme.inkSecondary)
                         .frame(width: 20, height: 20)
-                        .background(Circle().fill(Color.primary.opacity(0.04)))
+                        .background(Circle().fill(theme.pillInactive))
                 }
-                .buttonStyle(.plain)
+                .buttonStyle(.tactile)
                 .help("上一年")
 
-                // 上一月
                 Button(action: { changeMonth(by: -1) }) {
                     Image(systemName: "chevron.left")
                         .font(.system(size: 10.5, weight: .bold))
-                        .foregroundStyle(.secondary)
+                        .foregroundStyle(theme.inkSecondary)
                         .frame(width: 20, height: 20)
-                        .background(Circle().fill(Color.primary.opacity(0.04)))
+                        .background(Circle().fill(theme.pillInactive))
                 }
-                .buttonStyle(.plain)
+                .buttonStyle(.tactile)
                 .help("上一月")
 
                 Spacer()
 
-                // 当前年月标题（标准中文排版，绝无千分位逗号）
                 Text("\(String(selectedYear))年 \(selectedMonth)月")
-                    .font(.system(size: isCompact ? 12.5 : 13.5, weight: .bold, design: .rounded))
-                    .foregroundStyle(.primary)
+                    .font(theme.titleFont(size: isCompact ? 13 : 14, weight: .semibold))
+                    .foregroundStyle(theme.inkPrimary)
 
                 Spacer()
 
-                // 下一月
                 Button(action: { changeMonth(by: 1) }) {
                     Image(systemName: "chevron.right")
                         .font(.system(size: 10.5, weight: .bold))
-                        .foregroundStyle(.secondary)
+                        .foregroundStyle(theme.inkSecondary)
                         .frame(width: 20, height: 20)
-                        .background(Circle().fill(Color.primary.opacity(0.04)))
+                        .background(Circle().fill(theme.pillInactive))
                 }
-                .buttonStyle(.plain)
+                .buttonStyle(.tactile)
                 .help("下一月")
 
-                // 下一年
                 Button(action: { changeYear(by: 1) }) {
                     Image(systemName: "chevron.right.2")
                         .font(.system(size: 9.5, weight: .bold))
-                        .foregroundStyle(.secondary)
+                        .foregroundStyle(theme.inkSecondary)
                         .frame(width: 20, height: 20)
-                        .background(Circle().fill(Color.primary.opacity(0.04)))
+                        .background(Circle().fill(theme.pillInactive))
                 }
-                .buttonStyle(.plain)
+                .buttonStyle(.tactile)
                 .help("下一年")
 
-                // 今天快捷跳转
                 Button(action: jumpToToday) {
                     Text("今天")
                         .font(.system(size: 10.5, weight: .semibold))
-                        .foregroundStyle(Color(hex: "#2563EB"))
-                        .padding(.horizontal, 6)
+                        .foregroundStyle(accent)
+                        .padding(.horizontal, 7)
                         .padding(.vertical, 2.5)
                         .background(
-                            Capsule().fill(Color(hex: "#2563EB").opacity(0.12))
+                            Capsule().fill(theme.accentSoft)
                         )
                 }
-                .buttonStyle(.plain)
+                .buttonStyle(.tactile)
                 .padding(.leading, 2)
             }
             .padding(.horizontal, 2)
 
-            // 星期表头 (一 二 三 四 五 六 日)
             let weekdays = ["一", "二", "三", "四", "五", "六", "日"]
             HStack(spacing: 0) {
                 ForEach(0..<weekdays.count, id: \.self) { idx in
                     Text(weekdays[idx])
                         .font(.system(size: 10, weight: .semibold))
-                        .foregroundStyle(idx >= 5 ? Color(hex: "#2563EB").opacity(0.8) : .secondary)
+                        .foregroundStyle(idx >= 5 ? accent : theme.inkSecondary)
                         .frame(maxWidth: .infinity)
                 }
             }
             .padding(.vertical, 1)
 
-            // 日期数字网格 (7列)
             let days = generateMiniMonthDays()
             let themeColor = Color(hex: selectedColorHex)
 
@@ -557,18 +584,17 @@ struct AddOrEditCountdownView: View {
                 }
             }
 
-            // 底部农历对照指示
             HStack(spacing: 5) {
                 Image(systemName: "moon.stars.fill")
                     .font(.system(size: 9.5))
-                    .foregroundStyle(Color(hex: "#2563EB"))
+                    .foregroundStyle(accent)
 
-                let currentGregorianDate = makeCurrentDate()
+                let currentGregorianDate = selectedDate ?? Date()
                 let lunarText = LunarCalendarHelper.fullLunarMonthDay(for: currentGregorianDate)
                 let weekdayText = LunarCalendarHelper.monthDayWeekdayFormatter.string(from: currentGregorianDate)
                 Text("农历 \(lunarText) · \(weekdayText)")
                     .font(.system(size: 10.5, weight: .medium))
-                    .foregroundStyle(.secondary)
+                    .foregroundStyle(theme.inkSecondary)
 
                 Spacer()
             }
@@ -576,14 +602,7 @@ struct AddOrEditCountdownView: View {
             .padding(.top, 1)
         }
         .padding(isCompact ? 8 : 10)
-        .background(
-            RoundedRectangle(cornerRadius: 11, style: .continuous)
-                .fill(Color.primary.opacity(store.isDarkMode ? 0.06 : 0.035))
-        )
-        .overlay(
-            RoundedRectangle(cornerRadius: 11, style: .continuous)
-                .strokeBorder(Color.white.opacity(store.isDarkMode ? 0.08 : 0.55), lineWidth: 0.8)
-        )
+        .themedCard(cornerRadius: 12)
     }
 
     private func generateMiniMonthDays() -> [MiniCalendarDay] {
@@ -638,56 +657,61 @@ struct AddOrEditCountdownView: View {
 
     // MARK: - 农历内嵌选择器 (年份步进 + 12月九宫格 + 30日网格)
     private var lunarPickerView: some View {
-        VStack(alignment: .leading, spacing: isCompact ? 7 : 9) {
-            // 年份步进器：[<] 2026年 (农历) [>] [今天]
+        let accent = theme.accent
+        return VStack(alignment: .leading, spacing: isCompact ? 7 : 9) {
             HStack(spacing: 5) {
-                Button(action: { selectedYear -= 1 }) {
+                Button(action: {
+                    selectedYear -= 1
+                    normalizeLunarSelection()
+                }) {
                     Image(systemName: "chevron.left")
                         .font(.system(size: 10.5, weight: .bold))
-                        .foregroundStyle(.secondary)
+                        .foregroundStyle(theme.inkSecondary)
                         .frame(width: 20, height: 20)
-                        .background(Circle().fill(Color.primary.opacity(0.04)))
+                        .background(Circle().fill(theme.pillInactive))
                 }
-                .buttonStyle(.plain)
+                .buttonStyle(.tactile)
                 .help("上一年")
 
                 Spacer()
 
                 Text("\(String(selectedYear)) 年 (农历)")
-                    .font(.system(size: isCompact ? 12.5 : 13.5, weight: .bold, design: .rounded))
-                    .foregroundStyle(.primary)
+                    .font(theme.titleFont(size: isCompact ? 13 : 14, weight: .semibold))
+                    .foregroundStyle(theme.inkPrimary)
 
                 Spacer()
 
-                Button(action: { selectedYear += 1 }) {
+                Button(action: {
+                    selectedYear += 1
+                    normalizeLunarSelection()
+                }) {
                     Image(systemName: "chevron.right")
                         .font(.system(size: 10.5, weight: .bold))
-                        .foregroundStyle(.secondary)
+                        .foregroundStyle(theme.inkSecondary)
                         .frame(width: 20, height: 20)
-                        .background(Circle().fill(Color.primary.opacity(0.04)))
+                        .background(Circle().fill(theme.pillInactive))
                 }
-                .buttonStyle(.plain)
+                .buttonStyle(.tactile)
                 .help("下一年")
 
                 Button(action: setLunarToToday) {
                     Text("今天")
                         .font(.system(size: 10.5, weight: .semibold))
-                        .foregroundStyle(Color(hex: "#2563EB"))
-                        .padding(.horizontal, 6)
+                        .foregroundStyle(accent)
+                        .padding(.horizontal, 7)
                         .padding(.vertical, 2.5)
                         .background(
-                            Capsule().fill(Color(hex: "#2563EB").opacity(0.12))
+                            Capsule().fill(theme.accentSoft)
                         )
                 }
-                .buttonStyle(.plain)
+                .buttonStyle(.tactile)
                 .padding(.leading, 2)
             }
             .padding(.horizontal, 2)
 
-            // 月份标签与 12 个农历月份网格 (4列 × 3行)
             Text("农历月份")
                 .font(.system(size: 10.5, weight: .semibold))
-                .foregroundStyle(.secondary)
+                .foregroundStyle(theme.inkSecondary)
                 .padding(.leading, 2)
 
             let themeColor = Color(hex: selectedColorHex)
@@ -698,28 +722,36 @@ struct AddOrEditCountdownView: View {
                 }
             }
 
-            // 日期标签与 30 个农历日期网格 (6列 × 5行)
+            if lunarDate(day: 1, isLeap: true) != nil {
+                Toggle("闰月", isOn: Binding(
+                    get: { isLeapMonth },
+                    set: { value in
+                        isLeapMonth = value
+                        normalizeLunarSelection()
+                    }
+                ))
+            }
+
             Text("农历日期")
                 .font(.system(size: 10.5, weight: .semibold))
-                .foregroundStyle(.secondary)
+                .foregroundStyle(theme.inkSecondary)
                 .padding(.leading, 2)
                 .padding(.top, 1)
 
             LazyVGrid(columns: Array(repeating: GridItem(.flexible(), spacing: 3.5), count: 6), spacing: 3.5) {
-                ForEach(1...30, id: \.self) { d in
+                ForEach(1...lunarDayCount, id: \.self) { d in
                     lunarDayButton(day: d, themeColor: themeColor)
                 }
             }
 
-            // 对应公历对照显示
             HStack(spacing: 5) {
                 Image(systemName: "sun.max.fill")
                     .font(.system(size: 10))
-                    .foregroundStyle(Color(hex: "#F59E0B"))
+                    .foregroundStyle(theme.ochreAmber)
 
                 Text("对应公历：\(lunarConvertedGregorianString)")
                     .font(.system(size: 10.5, weight: .medium))
-                    .foregroundStyle(.secondary)
+                    .foregroundStyle(theme.inkSecondary)
 
                 Spacer()
             }
@@ -727,18 +759,12 @@ struct AddOrEditCountdownView: View {
             .padding(.top, 1)
         }
         .padding(isCompact ? 8 : 10)
-        .background(
-            RoundedRectangle(cornerRadius: 11, style: .continuous)
-                .fill(Color.primary.opacity(store.isDarkMode ? 0.06 : 0.035))
-        )
-        .overlay(
-            RoundedRectangle(cornerRadius: 11, style: .continuous)
-                .strokeBorder(Color.white.opacity(store.isDarkMode ? 0.08 : 0.55), lineWidth: 0.8)
-        )
+        .themedCard(cornerRadius: 12)
     }
 
     private func miniDayGridCell(item: MiniCalendarDay, themeColor: Color) -> some View {
-        Button(action: {
+        let accent = theme.accent
+        return Button(action: {
             if item.isCurrentMonth {
                 selectedDay = item.day
             } else {
@@ -755,21 +781,21 @@ struct AddOrEditCountdownView: View {
                         .shadow(color: themeColor.opacity(0.35), radius: 3, x: 0, y: 1)
                 } else if item.isToday {
                     RoundedRectangle(cornerRadius: 6, style: .continuous)
-                        .strokeBorder(Color(hex: "#2563EB"), lineWidth: 1.1)
+                        .strokeBorder(accent, lineWidth: 1.1)
                 }
 
                 Text("\(item.day)")
-                    .font(.system(size: 11, weight: item.isSelected || item.isToday ? .bold : .medium, design: .rounded))
+                    .font(theme.numberFont(size: 11.5, weight: item.isSelected || item.isToday ? .bold : .medium))
                     .foregroundStyle(
-                        item.isSelected ? Color.white :
-                        item.isCurrentMonth ? .primary :
-                        .secondary.opacity(0.28)
+                        item.isSelected ? theme.onAccent :
+                        item.isCurrentMonth ? theme.inkPrimary :
+                        theme.inkMuted.opacity(0.35)
                     )
             }
             .frame(height: isCompact ? 22 : 24)
             .contentShape(Rectangle())
         }
-        .buttonStyle(.plain)
+        .buttonStyle(.tactile)
     }
 
     private func lunarMonthButton(month: Int, themeColor: Color) -> some View {
@@ -777,18 +803,20 @@ struct AddOrEditCountdownView: View {
         let name = LunarCalendarHelper.lunarMonths[month - 1]
         return Button(action: {
             selectedLunarMonth = month
+            isLeapMonth = false
+            normalizeLunarSelection()
         }) {
             Text(name)
-                .font(.system(size: 11, weight: isSelected ? .bold : .medium))
-                .foregroundStyle(isSelected ? Color.white : .primary)
+                .font(.system(size: 11, weight: isSelected ? .semibold : .medium))
+                .foregroundStyle(isSelected ? theme.onAccent : theme.inkPrimary)
                 .frame(maxWidth: .infinity)
                 .padding(.vertical, isCompact ? 4.5 : 5.5)
                 .background(
-                    RoundedRectangle(cornerRadius: 6, style: .continuous)
-                        .fill(isSelected ? themeColor : Color.primary.opacity(store.isDarkMode ? 0.08 : 0.04))
+                    RoundedRectangle(cornerRadius: 7, style: .continuous)
+                        .fill(isSelected ? themeColor : theme.pillInactive)
                 )
         }
-        .buttonStyle(.plain)
+        .buttonStyle(.tactile)
     }
 
     private func lunarDayButton(day: Int, themeColor: Color) -> some View {
@@ -798,24 +826,20 @@ struct AddOrEditCountdownView: View {
             selectedLunarDay = day
         }) {
             Text(name)
-                .font(.system(size: 10, weight: isSelected ? .bold : .medium))
-                .foregroundStyle(isSelected ? Color.white : .primary)
+                .font(.system(size: 10, weight: isSelected ? .semibold : .medium))
+                .foregroundStyle(isSelected ? theme.onAccent : theme.inkPrimary)
                 .frame(maxWidth: .infinity)
                 .padding(.vertical, isCompact ? 4 : 5)
                 .background(
-                    RoundedRectangle(cornerRadius: 5, style: .continuous)
-                        .fill(isSelected ? themeColor : Color.primary.opacity(store.isDarkMode ? 0.08 : 0.04))
+                    RoundedRectangle(cornerRadius: 6, style: .continuous)
+                        .fill(isSelected ? themeColor : theme.pillInactive)
                 )
         }
-        .buttonStyle(.plain)
+        .buttonStyle(.tactile)
     }
 
     private var lunarConvertedGregorianString: String {
-        let targetGregDate = LunarCalendarHelper.gregorianDateFromLunar(
-            lunarYear: selectedYear,
-            lunarMonth: selectedLunarMonth,
-            lunarDay: selectedLunarDay
-        )
+        guard let targetGregDate = selectedDate else { return "无效日期" }
         let gregFormatter = DateFormatter()
         gregFormatter.locale = Locale(identifier: "zh_CN")
         gregFormatter.dateFormat = "yyyy年M月d日 EEEE"
@@ -863,14 +887,7 @@ struct AddOrEditCountdownView: View {
         selectedYear = comps.year
         selectedLunarMonth = comps.month
         selectedLunarDay = comps.day
-    }
-
-    private func makeCurrentDate() -> Date {
-        var comps = DateComponents()
-        comps.year = selectedYear
-        comps.month = selectedMonth
-        comps.day = selectedDay
-        return Calendar.current.date(from: comps) ?? Date()
+        isLeapMonth = comps.isLeap
     }
 
     // MARK: - 4. 提醒设置区 (提前提醒 / 里程碑提醒)
@@ -890,29 +907,37 @@ struct AddOrEditCountdownView: View {
                 Spacer()
 
                 Toggle("", isOn: $reminderEnabled)
-                    .toggleStyle(.switch)
+                    .toggleStyle(EditorialBouncyToggleStyle(isDark: store.isDarkMode, accent: Color(hex: selectedColorHex), expandsLabel: false))
                     .labelsHidden()
-                    .scaleEffect(0.7)
             }
 
             if reminderEnabled {
                 VStack(alignment: .leading, spacing: 8) {
-                    if isCurrentSelectionPastOrAnniversary {
+                    if usesMilestoneReminders {
                         HStack {
-                            Text("🎉 里程碑达成当天提醒 (满百天 / 周年)")
-                                .font(.system(size: 11))
-                                .foregroundStyle(.primary)
+                            HStack(spacing: 5) {
+                                Image(systemName: "sparkles")
+                                    .font(.system(size: 11, weight: .semibold))
+                                    .foregroundStyle(Color(hex: selectedColorHex))
+                                Text("里程碑达成当天提醒 (满百天 / 周年)")
+                                    .font(.system(size: 11))
+                                    .foregroundStyle(.primary)
+                            }
                             Spacer()
                             Toggle("", isOn: $milestoneReminderEnabled)
-                                .toggleStyle(.switch)
+                                .toggleStyle(EditorialBouncyToggleStyle(isDark: store.isDarkMode, accent: Color(hex: selectedColorHex), expandsLabel: false))
                                 .labelsHidden()
-                                .scaleEffect(0.65)
                         }
 
                         VStack(alignment: .leading, spacing: 5) {
-                            Text("🎁 里程碑前筹备提醒：")
-                                .font(.system(size: 10))
-                                .foregroundStyle(.secondary)
+                            HStack(spacing: 4) {
+                                Image(systemName: "gift.fill")
+                                    .font(.system(size: 10, weight: .semibold))
+                                    .foregroundStyle(Color(hex: selectedColorHex))
+                                Text("里程碑前筹备提醒：")
+                            }
+                            .font(.system(size: 10))
+                            .foregroundStyle(.secondary)
 
                             HStack(spacing: 5) {
                                 ForEach([1, 3, 7, 15], id: \.self) { d in
@@ -931,7 +956,7 @@ struct AddOrEditCountdownView: View {
                                                     .fill(isSel ? Color(hex: selectedColorHex).opacity(0.14) : Color.primary.opacity(0.04))
                                             )
                                     }
-                                    .buttonStyle(.plain)
+                                    .buttonStyle(.tactile)
                                 }
                             }
                         }
@@ -959,17 +984,14 @@ struct AddOrEditCountdownView: View {
                                                     .fill(isSel ? Color(hex: selectedColorHex).opacity(0.14) : Color.primary.opacity(0.04))
                                             )
                                     }
-                                    .buttonStyle(.plain)
+                                    .buttonStyle(.tactile)
                                 }
                             }
                         }
                     }
                 }
                 .padding(10)
-                .background(
-                    RoundedRectangle(cornerRadius: 10, style: .continuous)
-                        .fill(Color.primary.opacity(store.isDarkMode ? 0.05 : 0.025))
-                )
+                .themedCard(cornerRadius: 12)
             }
         }
     }
@@ -978,8 +1000,9 @@ struct AddOrEditCountdownView: View {
     private var colorSelectionSection: some View {
         VStack(alignment: .leading, spacing: isCompact ? 7 : 10) {
             Text("颜色")
-                .font(.system(size: isCompact ? 12 : 13, weight: .semibold))
-                .foregroundStyle(.secondary)
+                .font(theme.eyebrowFont(size: 10.5, weight: .semibold))
+                .tracking(1.2)
+                .foregroundStyle(theme.inkSecondary)
 
             let outerSize: CGFloat = isCompact ? 25 : 29
             let innerSize: CGFloat = isCompact ? 18 : 21
@@ -1007,7 +1030,7 @@ struct AddOrEditCountdownView: View {
                         .frame(width: outerSize, height: outerSize)
                         .contentShape(Circle())
                     }
-                    .buttonStyle(.plain)
+                    .buttonStyle(.tactile)
                 }
 
                 // 彩虹自定义吸管圆环按钮（彻底去除原生控件的椭圆底座，视觉 100% 完美对称）
@@ -1048,7 +1071,7 @@ struct AddOrEditCountdownView: View {
                     .frame(width: outerSize, height: outerSize)
                     .contentShape(Circle())
                 }
-                .buttonStyle(.plain)
+                .buttonStyle(.tactile)
                 .help("打开 macOS 系统调色盘 / 吸管拾色")
             }
         }
@@ -1062,29 +1085,31 @@ struct AddOrEditCountdownView: View {
             Button("取消") {
                 onCancel()
             }
-            .buttonStyle(.plain)
+            .buttonStyle(.tactile)
+            .keyboardShortcut(.cancelAction)
             .font(.system(size: isCompact ? 12 : 13, weight: .medium))
-            .foregroundStyle(.secondary)
-            .padding(.horizontal, isCompact ? 14 : 18)
-            .padding(.vertical, isCompact ? 5.5 : 7)
+            .foregroundStyle(theme.inkSecondary)
+            .padding(.horizontal, isCompact ? 15 : 18)
+            .padding(.vertical, isCompact ? 6 : 7.5)
             .background(
-                RoundedRectangle(cornerRadius: isCompact ? 8 : 10, style: .continuous)
-                    .fill(Color.primary.opacity(store.isDarkMode ? 0.10 : 0.06))
+                Capsule()
+                    .fill(theme.pillInactive)
             )
 
             Button(action: saveAction) {
                 Text("保存")
-                    .font(.system(size: isCompact ? 12 : 13, weight: .bold))
-                    .foregroundStyle(.white)
+                    .font(.system(size: isCompact ? 12 : 13, weight: .semibold))
+                    .foregroundStyle(theme.onPrimaryButton)
                     .padding(.horizontal, isCompact ? 18 : 24)
-                    .padding(.vertical, isCompact ? 5.5 : 7)
+                    .padding(.vertical, isCompact ? 6 : 7.5)
                     .background(
-                        RoundedRectangle(cornerRadius: isCompact ? 8 : 10, style: .continuous)
-                            .fill(Color(hex: "#007AFF"))
+                        Capsule()
+                            .fill(theme.primaryButtonFill)
                     )
             }
-            .buttonStyle(.plain)
+            .buttonStyle(.tactile)
             .keyboardShortcut(.defaultAction)
+            .disabled(selectedDate == nil)
         }
     }
 
@@ -1092,27 +1117,13 @@ struct AddOrEditCountdownView: View {
         let trimmedTitle = title.trimmingCharacters(in: .whitespacesAndNewlines)
         let finalTitle = trimmedTitle.isEmpty ? (initialEvent?.title ?? "新倒数日") : trimmedTitle
 
-        // 计算目标日期
-        let targetDate: Date
-        if !isLunar {
-            var comps = DateComponents()
-            comps.year = selectedYear
-            comps.month = selectedMonth
-            comps.day = selectedDay
-            targetDate = Calendar.current.date(from: comps) ?? Date()
-        } else {
-            targetDate = LunarCalendarHelper.gregorianDateFromLunar(
-                lunarYear: selectedYear,
-                lunarMonth: selectedLunarMonth,
-                lunarDay: selectedLunarDay
-            )
-        }
+        guard let targetDate = selectedDate else { return }
 
         if var existing = initialEvent {
             existing.title = finalTitle
             existing.targetDate = targetDate
             existing.category = selectedCategory
-            existing.repeatRule = .none
+            existing.repeatRule = repeatRule
             existing.icon = selectedIcon
             existing.colorHex = selectedColorHex
             existing.isPinned = isPinned
@@ -1129,7 +1140,7 @@ struct AddOrEditCountdownView: View {
             let baseSub = isLunar
                 ? "农历 \(LunarCalendarHelper.fullLunarMonthDay(for: targetDate))"
                 : formatter.string(from: targetDate)
-            existing.subtitle = baseSub
+            existing.subtitle = repeatRule == .none ? baseSub : "\(baseSub) · \(repeatRule.rawValue)"
 
             store.updateCountdown(existing)
         } else {
@@ -1137,7 +1148,7 @@ struct AddOrEditCountdownView: View {
                 title: finalTitle,
                 targetDate: targetDate,
                 category: selectedCategory,
-                repeatRule: .none,
+                repeatRule: repeatRule,
                 icon: selectedIcon,
                 colorHex: selectedColorHex,
                 isPinned: isPinned,

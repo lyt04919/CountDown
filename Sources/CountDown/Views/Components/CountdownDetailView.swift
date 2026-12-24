@@ -2,6 +2,7 @@ import SwiftUI
 
 // MARK: - 倒数日 / 纪念日专属全屏详情页
 struct CountdownDetailView: View {
+    @Environment(\.appTheme) private var theme
     let event: CountdownEvent
     @ObservedObject var store: WorkbenchStore
     var isCompact: Bool = false
@@ -42,31 +43,23 @@ struct CountdownDetailView: View {
 
     var body: some View {
         VStack(spacing: 0) {
-            // 1. 顶部固定导航操作栏 (< 返回 + 标题 + 快捷操作)
+            // 1. 顶部固定导航操作栏
             topHeaderBar
                 .padding(.horizontal, isCompact ? 12 : 16)
                 .padding(.top, isCompact ? 10 : 16)
                 .padding(.bottom, isCompact ? 8 : 12)
 
-            Divider()
-                .overlay(Color.primary.opacity(0.06))
+            Rectangle()
+                .fill(theme.hairline)
+                .frame(height: 1)
 
             // 2. 详情核心多维展示滚动区
             ScrollView(.vertical, showsIndicators: false) {
                 VStack(spacing: isCompact ? 12 : 16) {
-                    // 核心高光数字与进度英雄卡
                     heroCard
-
-                    // 自定义提醒与系统通知配置 (支持提前X天/里程碑自定义)
                     customReminderSection
-
-                    // 多维时光量化看板 (Bento 网格)
                     timeMetricsBentoGrid
-
-                    // 里程碑时光轴 (纪念日节点全览 / 倒数冲刺规划)
                     milestoneTimelineSection
-
-                    // 专属寄语与日历印记 (含一键复制文案)
                     storyAndQuoteSection
                 }
                 .padding(.horizontal, isCompact ? 12 : 16)
@@ -74,25 +67,24 @@ struct CountdownDetailView: View {
             }
             .frame(maxWidth: .infinity, maxHeight: .infinity)
 
-            Divider()
-                .overlay(Color.primary.opacity(0.06))
+            Rectangle()
+                .fill(theme.hairline)
+                .frame(height: 1)
 
-            // 3. 底部快捷操作底栏 (生成分享海报 + 日历定位)
+            // 3. 底部快捷操作底栏
             bottomActionBar
                 .padding(.horizontal, isCompact ? 12 : 16)
                 .padding(.vertical, isCompact ? 8 : 12)
-                .background(Color.primary.opacity(store.isDarkMode ? 0.04 : 0.02))
+                .background(theme.surface())
         }
         .frame(maxWidth: .infinity, maxHeight: .infinity)
-        .background(
-            RoundedRectangle(cornerRadius: isCompact ? 0 : 18, style: .continuous)
-                .fill(Color.primary.opacity(store.isDarkMode ? 0.03 : 0.015))
-        )
+        .background(theme.canvas)
     }
 
     // MARK: - 顶部导航栏
     private var topHeaderBar: some View {
-        HStack(spacing: 8) {
+        let accent = theme.accent
+        return HStack(spacing: 8) {
             Button(action: onBack) {
                 HStack(spacing: 4) {
                     Image(systemName: "chevron.left")
@@ -100,79 +92,74 @@ struct CountdownDetailView: View {
                     Text(isAnniversary ? "纪念日" : "倒数日")
                         .font(.system(size: isCompact ? 12 : 13, weight: .semibold))
                 }
-                .foregroundStyle(Color(hex: "#2563EB"))
-                .padding(.horizontal, 8)
-                .padding(.vertical, 4)
+                .foregroundStyle(accent)
+                .padding(.horizontal, 9)
+                .padding(.vertical, 4.5)
                 .background(
-                    Capsule().fill(Color(hex: "#2563EB").opacity(0.08))
+                    Capsule().fill(theme.accentSoft)
                 )
             }
-            .buttonStyle(.plain)
+            .buttonStyle(.tactile)
 
             Spacer()
 
-            // 快捷操作工具组
             HStack(spacing: 6) {
-                // 生成分享海报
                 Button(action: onOpenPoster) {
                     Image(systemName: "photo")
                         .font(.system(size: isCompact ? 11 : 12, weight: .medium))
                         .foregroundStyle(themeColor)
                         .frame(width: isCompact ? 26 : 28, height: isCompact ? 26 : 28)
-                        .background(Circle().fill(themeColor.opacity(0.12)))
+                        .background(Circle().fill(themeColor.opacity(0.14)))
                 }
-                .buttonStyle(.plain)
+                .buttonStyle(.tactile)
                 .help("生成精美分享海报")
 
-                // 设为菜单栏首选
                 Button(action: {
                     store.setPrimaryMenuBarEvent(event)
                 }) {
-                    Image(systemName: store.primaryMenuBarEvent?.id == event.id ? "hourglass.bottomhalf.filled" : "hourglass")
+                    let isPrim = store.primaryMenuBarEvent?.id == event.id
+                    Image(systemName: isPrim ? "hourglass.bottomhalf.filled" : "hourglass")
                         .font(.system(size: isCompact ? 11 : 12, weight: .medium))
-                        .foregroundStyle(store.primaryMenuBarEvent?.id == event.id ? Color(hex: "#2563EB") : .secondary)
+                        .foregroundStyle(isPrim ? accent : theme.inkSecondary)
                         .frame(width: isCompact ? 26 : 28, height: isCompact ? 26 : 28)
-                        .background(Circle().fill(Color.primary.opacity(store.primaryMenuBarEvent?.id == event.id ? 0.12 : 0.05)))
+                        .background(Circle().fill(isPrim ? theme.accentSoft : theme.pillInactive))
                 }
-                .buttonStyle(.plain)
+                .buttonStyle(.tactile)
                 .help("设为常驻菜单栏首选显示")
 
-                // 置顶开关
                 Button(action: {
                     store.togglePin(event)
                 }) {
                     Image(systemName: event.isPinned ? "pin.fill" : "pin")
                         .font(.system(size: isCompact ? 11 : 12, weight: .medium))
-                        .foregroundStyle(event.isPinned ? Color(hex: "#F59E0B") : .secondary)
+                        .foregroundStyle(event.isPinned ? theme.ochreAmber : theme.inkSecondary)
                         .frame(width: isCompact ? 26 : 28, height: isCompact ? 26 : 28)
-                        .background(Circle().fill(Color.primary.opacity(event.isPinned ? 0.12 : 0.05)))
+                        .background(Circle().fill(event.isPinned ? theme.ochreAmber.opacity(0.16) : theme.pillInactive))
                 }
-                .buttonStyle(.plain)
+                .buttonStyle(.tactile)
                 .help("切换列表置顶状态")
 
-                // 编辑
                 Button(action: onEdit) {
                     Image(systemName: "pencil")
                         .font(.system(size: isCompact ? 11 : 12, weight: .medium))
-                        .foregroundStyle(.secondary)
+                        .foregroundStyle(theme.inkSecondary)
                         .frame(width: isCompact ? 26 : 28, height: isCompact ? 26 : 28)
-                        .background(Circle().fill(Color.primary.opacity(0.06)))
+                        .background(Circle().fill(theme.pillInactive))
                 }
-                .buttonStyle(.plain)
+                .buttonStyle(.tactile)
                 .help("编辑此倒数日/纪念日")
 
-                // 删除
                 Button(action: {
                     store.deleteCountdown(event)
                     onBack()
                 }) {
                     Image(systemName: "trash")
                         .font(.system(size: isCompact ? 11 : 12, weight: .medium))
-                        .foregroundStyle(Color(hex: "#EF4444"))
+                        .foregroundStyle(theme.destructive)
                         .frame(width: isCompact ? 26 : 28, height: isCompact ? 26 : 28)
-                        .background(Circle().fill(Color(hex: "#EF4444").opacity(0.1)))
+                        .background(Circle().fill(theme.destructiveSoft))
                 }
-                .buttonStyle(.plain)
+                .buttonStyle(.tactile)
                 .help("删除此事件")
             }
         }
@@ -181,7 +168,6 @@ struct CountdownDetailView: View {
     // MARK: - 核心高光数字与英雄卡
     private var heroCard: some View {
         VStack(spacing: isCompact ? 10 : 12) {
-            // 头部类别与置顶标签
             HStack {
                 HStack(spacing: 5) {
                     Image(systemName: event.icon)
@@ -190,10 +176,10 @@ struct CountdownDetailView: View {
                         .font(.system(size: 11, weight: .semibold))
                 }
                 .foregroundStyle(themeColor)
-                .padding(.horizontal, 8)
+                .padding(.horizontal, 9)
                 .padding(.vertical, 3.5)
                 .background(
-                    Capsule().fill(themeColor.opacity(store.isDarkMode ? 0.25 : 0.12))
+                    Capsule().fill(themeColor.opacity(store.isDarkMode ? 0.24 : 0.13))
                 )
 
                 if event.isPinned {
@@ -203,121 +189,104 @@ struct CountdownDetailView: View {
                         Text("已置顶")
                             .font(.system(size: 10, weight: .semibold))
                     }
-                    .foregroundStyle(Color(hex: "#F59E0B"))
-                    .padding(.horizontal, 6)
+                    .foregroundStyle(theme.ochreAmber)
+                    .padding(.horizontal, 7)
                     .padding(.vertical, 2.5)
-                    .background(Capsule().fill(Color(hex: "#F59E0B").opacity(0.12)))
+                    .background(Capsule().fill(theme.ochreAmber.opacity(0.14)))
                 }
 
                 Spacer()
 
-                // 星座或节气小贴士
                 Text(CountdownEvent.constellation(for: event.targetDate))
                     .font(.system(size: 11, weight: .medium))
-                    .foregroundStyle(.secondary)
+                    .foregroundStyle(theme.inkSecondary)
             }
 
-            // 标题
             Text(event.title)
-                .font(.system(size: isCompact ? 18 : 20, weight: .bold, design: .rounded))
-                .foregroundStyle(.primary)
+                .font(theme.titleFont(size: isCompact ? 18 : 22, weight: .semibold))
+                .tracking(-0.3)
+                .foregroundStyle(theme.inkPrimary)
                 .multilineTextAlignment(.center)
                 .lineLimit(2)
 
-            // 大字号核心天数
             HStack(alignment: .firstTextBaseline, spacing: 4) {
                 if isAnniversary {
                     Text(event.includesToday ? "第" : "已")
-                        .font(.system(size: isCompact ? 15 : 17, weight: .bold))
-                        .foregroundStyle(.secondary)
+                        .font(.system(size: isCompact ? 15 : 17, weight: .medium))
+                        .foregroundStyle(theme.inkSecondary)
 
                     Text("\(elapsedDays)")
-                        .font(.system(size: isCompact ? 46 : 52, weight: .heavy, design: .rounded))
-                        .foregroundStyle(
-                            LinearGradient(
-                                colors: [themeColor, themeColor.opacity(0.8)],
-                                startPoint: .topLeading,
-                                endPoint: .bottomTrailing
-                            )
-                        )
+                        .font(theme.numberFont(size: isCompact ? 46 : 54, weight: .bold))
+                        .foregroundStyle(themeColor)
+                        .contentTransition(.numericText())
 
                     Text("天")
-                        .font(.system(size: isCompact ? 15 : 17, weight: .bold))
-                        .foregroundStyle(.secondary)
+                        .font(.system(size: isCompact ? 15 : 17, weight: .medium))
+                        .foregroundStyle(theme.inkSecondary)
                 } else if naturalDiff == 0 {
-                    Text("就是今天 🎉")
-                        .font(.system(size: isCompact ? 32 : 38, weight: .heavy, design: .rounded))
-                        .foregroundStyle(themeColor)
+                    HStack(spacing: AppThemeTokens.Spacing.sm) {
+                        Image(systemName: "sparkles")
+                            .font(.system(size: isCompact ? 22 : 26, weight: .semibold))
+                        Text("就是今天")
+                            .font(theme.titleFont(size: isCompact ? 32 : 38, weight: .bold))
+                    }
+                    .foregroundStyle(themeColor)
                 } else {
                     Text("还有")
-                        .font(.system(size: isCompact ? 15 : 17, weight: .bold))
-                        .foregroundStyle(.secondary)
+                        .font(.system(size: isCompact ? 15 : 17, weight: .medium))
+                        .foregroundStyle(theme.inkSecondary)
 
                     Text("\(abs(naturalDiff))")
-                        .font(.system(size: isCompact ? 46 : 52, weight: .heavy, design: .rounded))
-                        .foregroundStyle(
-                            LinearGradient(
-                                colors: [themeColor, themeColor.opacity(0.8)],
-                                startPoint: .topLeading,
-                                endPoint: .bottomTrailing
-                            )
-                        )
+                        .font(theme.numberFont(size: isCompact ? 46 : 54, weight: .bold))
+                        .foregroundStyle(themeColor)
+                        .contentTransition(.numericText())
 
                     Text("天")
-                        .font(.system(size: isCompact ? 15 : 17, weight: .bold))
-                        .foregroundStyle(.secondary)
+                        .font(.system(size: isCompact ? 15 : 17, weight: .medium))
+                        .foregroundStyle(theme.inkSecondary)
                 }
             }
 
-            // 起始/目标日期副标题
             Text(fullDateFormattedString)
                 .font(.system(size: isCompact ? 11 : 12))
-                .foregroundStyle(.secondary)
+                .foregroundStyle(theme.inkSecondary)
                 .multilineTextAlignment(.center)
 
-            // 阶段推进进度条与里程碑提示
             VStack(spacing: 5) {
                 GeometryReader { geo in
                     ZStack(alignment: .leading) {
                         Capsule()
-                            .fill(Color.primary.opacity(store.isDarkMode ? 0.1 : 0.06))
+                            .fill(theme.pillInactive)
                             .frame(height: 6)
 
                         Capsule()
-                            .fill(
-                                LinearGradient(
-                                    colors: [themeColor.opacity(0.7), themeColor],
-                                    startPoint: .leading,
-                                    endPoint: .trailing
-                                )
-                            )
+                            .fill(themeColor)
                             .frame(width: max(geo.size.width * event.progress(at: store.nowDate), 8), height: 6)
                     }
                 }
                 .frame(height: 6)
 
-                // 进度条下方里程碑状态说明
                 if isAnniversary {
                     if let milestone = event.nextAnniversaryMilestone(from: store.nowDate) {
                         HStack {
                             Text("已满 \(milestone.previousDaysCount) 天")
                                 .font(.system(size: 9.5))
-                                .foregroundStyle(.tertiary)
+                                .foregroundStyle(theme.inkMuted)
                             Spacer()
-                            Text(milestone.daysLeft == 0 ? "🎉 今天达成 \(milestone.title)！" : "距 \(milestone.title) 还有 \(milestone.daysLeft) 天")
+                            Text(milestone.daysLeft == 0 ? "今天达成 \(milestone.title)" : "距 \(milestone.title) 还有 \(milestone.daysLeft) 天")
                                 .font(.system(size: 10, weight: .bold))
                                 .foregroundStyle(themeColor)
                             Spacer()
                             Text("目标 \(milestone.targetDaysCount) 天")
                                 .font(.system(size: 9.5))
-                                .foregroundStyle(.tertiary)
+                                .foregroundStyle(theme.inkMuted)
                         }
                     }
                 } else {
                     HStack {
                         Text("起始日")
                             .font(.system(size: 9.5))
-                            .foregroundStyle(.tertiary)
+                            .foregroundStyle(theme.inkMuted)
                         Spacer()
                         Text("有效工作日 \(workdays) 天")
                             .font(.system(size: 10, weight: .semibold))
@@ -325,30 +294,18 @@ struct CountdownDetailView: View {
                         Spacer()
                         Text("推进率 \(Int(event.progress(at: store.nowDate) * 100))%")
                             .font(.system(size: 9.5))
-                            .foregroundStyle(.tertiary)
+                            .foregroundStyle(theme.inkMuted)
                     }
                 }
             }
             .padding(.top, 4)
         }
-        .padding(isCompact ? 14 : 16)
-        .background(
-            RoundedRectangle(cornerRadius: 16, style: .continuous)
-                .fill(
-                    LinearGradient(
-                        colors: [
-                            themeColor.opacity(store.isDarkMode ? 0.18 : 0.08),
-                            Color.primary.opacity(store.isDarkMode ? 0.05 : 0.02)
-                        ],
-                        startPoint: .topLeading,
-                        endPoint: .bottomTrailing
-                    )
-                )
+        .padding(AppThemeTokens.Spacing.lg)
+        .themedCard(
+            cornerRadius: theme.heroCardRadius,
+            borderColor: theme.style == .editorialPaper ? themeColor.opacity(store.isDarkMode ? 0.35 : 0.25) : nil
         )
-        .overlay(
-            RoundedRectangle(cornerRadius: 16, style: .continuous)
-                .strokeBorder(themeColor.opacity(store.isDarkMode ? 0.3 : 0.18), lineWidth: 1)
-        )
+        .editorialSpotlight(isDark: store.isDarkMode, cornerRadius: theme.heroCardRadius, tint: themeColor)
     }
 
     // MARK: - 自定义提醒与系统通知设置
@@ -374,9 +331,8 @@ struct CountdownDetailView: View {
                         updateEvent { $0.reminderEnabled = val }
                     }
                 ))
-                .toggleStyle(.switch)
+                .toggleStyle(EditorialBouncyToggleStyle(isDark: store.isDarkMode, accent: themeColor, expandsLabel: false))
                 .labelsHidden()
-                .scaleEffect(0.75)
             }
 
             if event.reminderEnabled {
@@ -391,7 +347,9 @@ struct CountdownDetailView: View {
                             // 里程碑当天达成提醒开关
                             HStack {
                                 HStack(spacing: 4) {
-                                    Text("🎉")
+                                    Image(systemName: "sparkles")
+                                        .font(.system(size: 10.5, weight: .semibold))
+                                        .foregroundStyle(themeColor)
                                     Text("里程碑达成当天提醒 (满百天 / 整周年)")
                                         .font(.system(size: 11, weight: .medium))
                                         .foregroundStyle(.primary)
@@ -401,16 +359,20 @@ struct CountdownDetailView: View {
                                     get: { event.milestoneReminderEnabled },
                                     set: { val in updateEvent { $0.milestoneReminderEnabled = val } }
                                 ))
-                                .toggleStyle(.switch)
+                                .toggleStyle(EditorialBouncyToggleStyle(isDark: store.isDarkMode, accent: themeColor, expandsLabel: false))
                                 .labelsHidden()
-                                .scaleEffect(0.7)
                             }
 
                             // 里程碑提前筹备提醒胶囊
                             VStack(alignment: .leading, spacing: 6) {
-                                Text("🎁 里程碑前筹备提醒 (准备礼物 / 约会)：")
-                                    .font(.system(size: 10.5))
-                                    .foregroundStyle(.secondary)
+                                HStack(spacing: 4) {
+                                    Image(systemName: "gift.fill")
+                                        .font(.system(size: 10, weight: .semibold))
+                                        .foregroundStyle(themeColor)
+                                    Text("里程碑前筹备提醒 (准备礼物 / 约会)：")
+                                }
+                                .font(.system(size: 10.5))
+                                .foregroundStyle(.secondary)
 
                                 let columns = [
                                     GridItem(.flexible(), spacing: 6),
@@ -504,20 +466,28 @@ struct CountdownDetailView: View {
                     if isAddingCustomDay {
                         HStack(spacing: 6) {
                             Text("提前")
-                                .font(.system(size: 11))
-                                .foregroundStyle(.secondary)
+                                .font(theme.bodyFont(size: 11))
+                                .foregroundStyle(theme.inkSecondary)
 
                             TextField("天数", text: $customDayInput)
                                 .textFieldStyle(.plain)
-                                .font(.system(size: 11.5, weight: .bold))
+                                .font(theme.bodyFont(size: 11.5, weight: .bold))
+                                .foregroundStyle(theme.inkPrimary)
                                 .frame(width: 48)
-                                .padding(.horizontal, 6)
-                                .padding(.vertical, 3)
-                                .background(RoundedRectangle(cornerRadius: 6).fill(Color.primary.opacity(0.06)))
+                                .padding(.horizontal, 8)
+                                .padding(.vertical, 4)
+                                .background(
+                                    RoundedRectangle(cornerRadius: 7, style: .continuous)
+                                        .fill(theme.surfaceElevated)
+                                )
+                                .overlay(
+                                    RoundedRectangle(cornerRadius: 7, style: .continuous)
+                                        .strokeBorder(theme.hairline, lineWidth: 1)
+                                )
 
                             Text("天提醒")
-                                .font(.system(size: 11))
-                                .foregroundStyle(.secondary)
+                                .font(theme.bodyFont(size: 11))
+                                .foregroundStyle(theme.inkSecondary)
 
                             Button("添加") {
                                 if let days = Int(customDayInput.trimmingCharacters(in: .whitespacesAndNewlines)), days > 0 {
@@ -540,21 +510,34 @@ struct CountdownDetailView: View {
                                     }
                                 }
                             }
-                            .buttonStyle(.plain)
-                            .font(.system(size: 10.5, weight: .bold))
-                            .foregroundStyle(Color(hex: "#2563EB"))
+                            .buttonStyle(.tactile)
+                            .font(theme.bodyFont(size: 10.5, weight: .bold))
+                            .foregroundStyle(theme.onAccent)
+                            .padding(.horizontal, 9)
+                            .padding(.vertical, 4)
+                            .background(Capsule().fill(theme.accent))
 
                             Button("取消") {
                                 withAnimation(.spring(response: 0.25, dampingFraction: 0.8)) {
                                     isAddingCustomDay = false
                                 }
                             }
-                            .buttonStyle(.plain)
-                            .font(.system(size: 10.5))
-                            .foregroundStyle(.secondary)
+                            .buttonStyle(.tactile)
+                            .font(theme.bodyFont(size: 10.5, weight: .medium))
+                            .foregroundStyle(theme.inkSecondary)
+                            .padding(.horizontal, 8)
+                            .padding(.vertical, 4)
+                            .background(Capsule().fill(theme.pillInactive))
                         }
-                        .padding(6)
-                        .background(RoundedRectangle(cornerRadius: 8).fill(Color.primary.opacity(0.04)))
+                        .padding(8)
+                        .background(
+                            RoundedRectangle(cornerRadius: 10, style: .continuous)
+                                .fill(theme.surface())
+                        )
+                        .overlay(
+                            RoundedRectangle(cornerRadius: 10, style: .continuous)
+                                .strokeBorder(theme.hairline, lineWidth: 1)
+                        )
                     }
 
                     Divider()
@@ -629,31 +612,24 @@ struct CountdownDetailView: View {
                                 Text(testNotificationToastVisible ? "✓ 已发送测试" : "测试提醒")
                                     .font(.system(size: 9.5, weight: .semibold))
                             }
-                            .foregroundStyle(testNotificationToastVisible ? Color(hex: "#10B981") : themeColor)
+                            .foregroundStyle(testNotificationToastVisible ? theme.positive : themeColor)
                             .padding(.horizontal, 6.5)
                             .padding(.vertical, 2.5)
                             .background(
-                                Capsule().fill(testNotificationToastVisible ? Color(hex: "#10B981").opacity(0.12) : themeColor.opacity(0.1))
+                                Capsule().fill(testNotificationToastVisible ? theme.positive.opacity(0.14) : themeColor.opacity(0.12))
                             )
                         }
-                        .buttonStyle(.plain)
+                        .buttonStyle(.tactile)
                     }
                 }
             } else {
                 Text("开启后将在目标日或里程碑来临前，通过 macOS 系统通知中心准时发出提醒。")
                     .font(.system(size: 10))
-                    .foregroundStyle(.tertiary)
+                    .foregroundStyle(theme.inkSecondary)
             }
         }
         .padding(12)
-        .background(
-            RoundedRectangle(cornerRadius: 12, style: .continuous)
-                .fill(Color.primary.opacity(store.isDarkMode ? 0.05 : 0.025))
-        )
-        .overlay(
-            RoundedRectangle(cornerRadius: 12, style: .continuous)
-                .strokeBorder(Color.white.opacity(store.isDarkMode ? 0.08 : 0.5), lineWidth: 0.8)
-        )
+        .themedCard(cornerRadius: 14)
     }
 
     private func reminderPillButton(title: String, isSelected: Bool, action: @escaping () -> Void) -> some View {
@@ -664,21 +640,17 @@ struct CountdownDetailView: View {
                         .font(.system(size: 8, weight: .heavy))
                 }
                 Text(title)
-                    .font(.system(size: isCompact ? 10 : 10.5, weight: isSelected ? .bold : .medium))
+                    .font(.system(size: isCompact ? 10 : 10.5, weight: isSelected ? .semibold : .medium))
             }
-            .foregroundStyle(isSelected ? themeColor : .secondary)
+            .foregroundStyle(isSelected ? theme.onAccent : theme.inkSecondary)
             .frame(maxWidth: .infinity)
             .padding(.vertical, 5)
             .background(
-                RoundedRectangle(cornerRadius: 7, style: .continuous)
-                    .fill(isSelected ? themeColor.opacity(store.isDarkMode ? 0.22 : 0.12) : Color.primary.opacity(store.isDarkMode ? 0.06 : 0.035))
-            )
-            .overlay(
-                RoundedRectangle(cornerRadius: 7, style: .continuous)
-                    .strokeBorder(isSelected ? themeColor.opacity(0.4) : Color.white.opacity(store.isDarkMode ? 0.06 : 0.3), lineWidth: 0.8)
+                Capsule()
+                    .fill(isSelected ? themeColor : theme.pillInactive)
             )
         }
-        .buttonStyle(.plain)
+        .buttonStyle(.tactile)
     }
 
     private func customReminderPill(days: Int, onDelete: @escaping () -> Void) -> some View {
@@ -692,12 +664,12 @@ struct CountdownDetailView: View {
                     .font(.system(size: 7.5, weight: .bold))
                     .foregroundStyle(themeColor.opacity(0.8))
             }
-            .buttonStyle(.plain)
+            .buttonStyle(.tactile)
         }
-        .padding(.horizontal, 6)
+        .padding(.horizontal, 7)
         .padding(.vertical, 3.5)
         .background(Capsule().fill(themeColor.opacity(0.14)))
-        .overlay(Capsule().strokeBorder(themeColor.opacity(0.35), lineWidth: 0.8))
+        .capsuleBorder(themeColor.opacity(0.35), lineWidth: 0.8)
     }
 
     private var addCustomDayButton: some View {
@@ -712,21 +684,21 @@ struct CountdownDetailView: View {
                 Text("自定义")
                     .font(.system(size: 10, weight: .medium))
             }
-            .foregroundStyle(.secondary)
-            .padding(.horizontal, 7)
+            .foregroundStyle(theme.inkSecondary)
+            .padding(.horizontal, 8)
             .padding(.vertical, 4)
-            .background(Capsule().fill(Color.primary.opacity(store.isDarkMode ? 0.08 : 0.04)))
-            .overlay(Capsule().strokeBorder(Color.primary.opacity(0.08), lineWidth: 0.8))
+            .background(Capsule().fill(theme.pillInactive))
         }
-        .buttonStyle(.plain)
+        .buttonStyle(.tactile)
     }
 
     // MARK: - 多维时光量化看板 (Bento 网格)
     private var timeMetricsBentoGrid: some View {
         VStack(alignment: .leading, spacing: 8) {
             Text("时光度量")
-                .font(.system(size: 11.5, weight: .bold))
-                .foregroundStyle(.secondary)
+                .font(theme.eyebrowFont(size: 10.5, weight: .semibold))
+                .tracking(1.3)
+                .foregroundStyle(theme.inkSecondary)
 
             let columns = [
                 GridItem(.flexible(), spacing: 8),
@@ -746,31 +718,31 @@ struct CountdownDetailView: View {
                         icon: "moon.fill",
                         label: "月年换算",
                         value: bd.years > 0 ? "\(bd.years)年\(bd.months)月\(bd.remainingDaysInMonth)天" : "\(bd.months)月\(bd.remainingDaysInMonth)天",
-                        highlightColor: Color(hex: "#8B5CF6")
+                        highlightColor: theme.mutedPlum
                     )
                     metricCard(
                         icon: "briefcase.fill",
                         label: "有效工作日",
                         value: "\(bd.workdays) 天",
-                        highlightColor: Color(hex: "#2563EB")
+                        highlightColor: AppThemeTokens.Palette.slateOcean
                     )
                     metricCard(
                         icon: "beach.umbrella.fill",
                         label: "周末与假期",
                         value: "\(bd.weekendsAndHolidays) 天",
-                        highlightColor: Color(hex: "#10B981")
+                        highlightColor: theme.positive
                     )
                     metricCard(
                         icon: "clock.fill",
                         label: "累计小时",
                         value: "\(bd.totalHours) 小时",
-                        highlightColor: Color(hex: "#F59E0B")
+                        highlightColor: theme.ochreAmber
                     )
                     metricCard(
                         icon: "heart.fill",
                         label: "浪漫心跳",
                         value: String(format: "~%.1f 万次", bd.estimatedHeartbeatsMillions),
-                        highlightColor: Color(hex: "#EC4899")
+                        highlightColor: theme.accent
                     )
                 }
             } else {
@@ -785,19 +757,19 @@ struct CountdownDetailView: View {
                         icon: "briefcase.fill",
                         label: "工作日倒计",
                         value: "\(workdays) 工作日",
-                        highlightColor: Color(hex: "#2563EB")
+                        highlightColor: AppThemeTokens.Palette.slateOcean
                     )
                     metricCard(
                         icon: "beach.umbrella.fill",
                         label: "剩余周末",
                         value: "\(max(0, naturalDiff - workdays)) 天",
-                        highlightColor: Color(hex: "#10B981")
+                        highlightColor: theme.positive
                     )
                     metricCard(
                         icon: "clock.fill",
                         label: "剩余小时",
                         value: "\(abs(naturalDiff) * 24) 小时",
-                        highlightColor: Color(hex: "#F59E0B")
+                        highlightColor: theme.ochreAmber
                     )
                 }
             }
@@ -812,25 +784,19 @@ struct CountdownDetailView: View {
                     .foregroundStyle(highlightColor)
                 Text(label)
                     .font(.system(size: 10, weight: .medium))
-                    .foregroundStyle(.secondary)
+                    .foregroundStyle(theme.inkSecondary)
             }
 
             Text(value)
-                .font(.system(size: isCompact ? 12 : 13, weight: .bold, design: .rounded))
-                .foregroundStyle(.primary)
+                .font(theme.titleFont(size: isCompact ? 12.5 : 13.5, weight: .semibold))
+                .foregroundStyle(theme.inkPrimary)
+                .contentTransition(.numericText())
                 .lineLimit(1)
         }
         .frame(maxWidth: .infinity, alignment: .leading)
-        .padding(.horizontal, 10)
+        .padding(.horizontal, 12)
         .padding(.vertical, 8)
-        .background(
-            RoundedRectangle(cornerRadius: 10, style: .continuous)
-                .fill(Color.primary.opacity(store.isDarkMode ? 0.06 : 0.035))
-        )
-        .overlay(
-            RoundedRectangle(cornerRadius: 10, style: .continuous)
-                .strokeBorder(Color.white.opacity(store.isDarkMode ? 0.08 : 0.6), lineWidth: 0.8)
-        )
+        .themedCard(cornerRadius: 12)
     }
 
     // MARK: - 里程碑时光轴
@@ -838,15 +804,16 @@ struct CountdownDetailView: View {
         VStack(alignment: .leading, spacing: 8) {
             HStack {
                 Text(isAnniversary ? "纪念日里程碑路线图" : "倒计时冲刺阶段")
-                    .font(.system(size: 11.5, weight: .bold))
-                    .foregroundStyle(.secondary)
+                    .font(theme.eyebrowFont(size: 10.5, weight: .semibold))
+                    .tracking(1.3)
+                    .foregroundStyle(theme.inkSecondary)
 
                 Spacer()
 
                 if isAnniversary {
                     Text("百天 · 周年 · 专属节点")
                         .font(.system(size: 9.5))
-                        .foregroundStyle(.tertiary)
+                        .foregroundStyle(theme.inkMuted)
                 }
             }
 
@@ -858,7 +825,6 @@ struct CountdownDetailView: View {
                     }
                 }
             } else {
-                // 未来倒数日通用阶段
                 VStack(spacing: 6) {
                     futureMilestoneRow(
                         title: "起始设立",
@@ -885,7 +851,7 @@ struct CountdownDetailView: View {
                     futureMilestoneRow(
                         title: "目标日到来",
                         dateStr: LunarCalendarHelper.shortDateFormatter.string(from: event.targetDate),
-                        status: naturalDiff == 0 ? "🎉 就是今天！" : "距今 \(naturalDiff) 天",
+                        status: naturalDiff == 0 ? "就是今天" : "距今 \(naturalDiff) 天",
                         isPassed: naturalDiff <= 0,
                         isTarget: true
                     )
@@ -899,11 +865,10 @@ struct CountdownDetailView: View {
         let dateStr = df.string(from: record.targetDate)
 
         return HStack(spacing: 8) {
-            // 状态图标
             if record.isCompleted {
                 Image(systemName: "checkmark.circle.fill")
                     .font(.system(size: 13))
-                    .foregroundStyle(Color(hex: "#10B981"))
+                    .foregroundStyle(theme.positive)
             } else if record.isCurrentTarget {
                 Image(systemName: "target")
                     .font(.system(size: 14, weight: .bold))
@@ -911,20 +876,20 @@ struct CountdownDetailView: View {
             } else {
                 Image(systemName: "circle.dashed")
                     .font(.system(size: 12))
-                    .foregroundStyle(.tertiary)
+                    .foregroundStyle(theme.inkMuted)
             }
 
             VStack(alignment: .leading, spacing: 1.5) {
                 HStack(spacing: 4) {
                     Text(record.title)
                         .font(.system(size: isCompact ? 11.5 : 12, weight: record.isCurrentTarget ? .bold : .semibold))
-                        .foregroundStyle(record.isCurrentTarget ? themeColor : .primary)
+                        .foregroundStyle(record.isCurrentTarget ? themeColor : theme.inkPrimary)
 
                     if record.isCurrentTarget {
                         Text("当前目标")
                             .font(.system(size: 8.5, weight: .bold))
-                            .foregroundStyle(.white)
-                            .padding(.horizontal, 4.5)
+                            .foregroundStyle(.white) // fixed-dark-surface
+                            .padding(.horizontal, 5)
                             .padding(.vertical, 1.5)
                             .background(Capsule().fill(themeColor))
                     }
@@ -932,7 +897,7 @@ struct CountdownDetailView: View {
 
                 Text(dateStr)
                     .font(.system(size: 9.5))
-                    .foregroundStyle(.secondary)
+                    .foregroundStyle(theme.inkSecondary)
             }
 
             Spacer()
@@ -940,35 +905,30 @@ struct CountdownDetailView: View {
             if record.isCompleted {
                 Text("已达成")
                     .font(.system(size: 10, weight: .medium))
-                    .foregroundStyle(Color(hex: "#10B981"))
+                    .foregroundStyle(theme.positive)
             } else if record.daysLeft == 0 {
-                Text("🎉 今天达成")
-                    .font(.system(size: 10.5, weight: .bold))
-                    .foregroundStyle(themeColor)
+                HStack(spacing: 3) {
+                    Image(systemName: "sparkles")
+                        .font(.system(size: 9.5, weight: .semibold))
+                    Text("今天达成")
+                }
+                .font(.system(size: 10.5, weight: .bold))
+                .foregroundStyle(themeColor)
             } else {
                 Text("还有 \(record.daysLeft) 天")
-                    .font(.system(size: 10.5, weight: record.isCurrentTarget ? .bold : .medium, design: .rounded))
-                    .foregroundStyle(record.isCurrentTarget ? themeColor : .secondary)
+                    .font(.system(size: 10.5, weight: record.isCurrentTarget ? .bold : .medium))
+                    .foregroundStyle(record.isCurrentTarget ? themeColor : theme.inkSecondary)
             }
         }
         .padding(.horizontal, 10)
-        .padding(.vertical, 7)
+        .padding(.vertical, 7.5)
         .background(
-            RoundedRectangle(cornerRadius: 10, style: .continuous)
-                .fill(
-                    record.isCurrentTarget
-                        ? themeColor.opacity(store.isDarkMode ? 0.15 : 0.08)
-                        : Color.primary.opacity(store.isDarkMode ? 0.04 : 0.02)
-                )
+            RoundedRectangle(cornerRadius: 11, style: .continuous)
+                .fill(record.isCurrentTarget ? themeColor.opacity(store.isDarkMode ? 0.16 : 0.08) : theme.surface())
         )
         .overlay(
-            RoundedRectangle(cornerRadius: 10, style: .continuous)
-                .strokeBorder(
-                    record.isCurrentTarget
-                        ? themeColor.opacity(0.35)
-                        : Color.white.opacity(store.isDarkMode ? 0.06 : 0.4),
-                    lineWidth: 1
-                )
+            RoundedRectangle(cornerRadius: 11, style: .continuous)
+                .strokeBorder(record.isCurrentTarget ? themeColor.opacity(0.4) : theme.hairline, lineWidth: 1)
         )
     }
 
@@ -976,29 +936,26 @@ struct CountdownDetailView: View {
         HStack(spacing: 8) {
             Image(systemName: isPassed ? "checkmark.circle.fill" : (isTarget ? "flag.fill" : "circle"))
                 .font(.system(size: 12))
-                .foregroundStyle(isPassed ? Color(hex: "#10B981") : (isTarget ? themeColor : Color.secondary.opacity(0.5)))
+                .foregroundStyle(isPassed ? theme.positive : (isTarget ? themeColor : theme.inkMuted))
 
             VStack(alignment: .leading, spacing: 1.5) {
                 Text(title)
                     .font(.system(size: 11.5, weight: isTarget ? .bold : .medium))
-                    .foregroundStyle(.primary)
+                    .foregroundStyle(theme.inkPrimary)
                 Text(dateStr)
                     .font(.system(size: 9.5))
-                    .foregroundStyle(.secondary)
+                    .foregroundStyle(theme.inkSecondary)
             }
 
             Spacer()
 
             Text(status)
                 .font(.system(size: 10.5, weight: isTarget ? .bold : .medium))
-                .foregroundStyle(isTarget ? themeColor : .secondary)
+                .foregroundStyle(isTarget ? themeColor : theme.inkSecondary)
         }
         .padding(.horizontal, 10)
-        .padding(.vertical, 6.5)
-        .background(
-            RoundedRectangle(cornerRadius: 10, style: .continuous)
-                .fill(Color.primary.opacity(store.isDarkMode ? 0.04 : 0.02))
-        )
+        .padding(.vertical, 7)
+        .themedCard(cornerRadius: 11)
     }
 
     private func dateString(daysBeforeTarget: Int) -> String {
@@ -1012,25 +969,26 @@ struct CountdownDetailView: View {
         VStack(alignment: .leading, spacing: 8) {
             HStack {
                 Text("专属印记与寄语")
-                    .font(.system(size: 11.5, weight: .bold))
-                    .foregroundStyle(.secondary)
+                    .font(theme.eyebrowFont(size: 10.5, weight: .semibold))
+                    .tracking(1.3)
+                    .foregroundStyle(theme.inkSecondary)
 
                 Spacer()
 
                 if copiedToastVisible {
                     Text("✓ 已复制到剪贴板")
                         .font(.system(size: 9.5, weight: .bold))
-                        .foregroundStyle(Color(hex: "#10B981"))
+                        .foregroundStyle(theme.positive)
                         .transition(.opacity)
                 }
             }
 
             VStack(alignment: .leading, spacing: 8) {
                 Text("“\(customCelebrationQuote)”")
-                    .font(.system(size: 11.5, weight: .medium, design: .serif))
+                    .font(theme.titleFont(size: 12, weight: .regular))
                     .italic()
-                    .foregroundStyle(.primary.opacity(0.85))
-                    .lineSpacing(3)
+                    .foregroundStyle(theme.inkPrimary.opacity(0.88))
+                    .lineSpacing(4)
 
                 HStack {
                     Spacer()
@@ -1043,22 +1001,15 @@ struct CountdownDetailView: View {
                                 .font(.system(size: 10, weight: .semibold))
                         }
                         .foregroundStyle(themeColor)
-                        .padding(.horizontal, 8)
+                        .padding(.horizontal, 9)
                         .padding(.vertical, 4)
                         .background(Capsule().fill(themeColor.opacity(0.12)))
                     }
-                    .buttonStyle(.plain)
+                    .buttonStyle(.tactile)
                 }
             }
             .padding(12)
-            .background(
-                RoundedRectangle(cornerRadius: 12, style: .continuous)
-                    .fill(Color.primary.opacity(store.isDarkMode ? 0.05 : 0.025))
-            )
-            .overlay(
-                RoundedRectangle(cornerRadius: 12, style: .continuous)
-                    .strokeBorder(Color.white.opacity(store.isDarkMode ? 0.08 : 0.5), lineWidth: 0.8)
-            )
+            .themedCard(cornerRadius: 14)
         }
     }
 
@@ -1086,51 +1037,44 @@ struct CountdownDetailView: View {
 
     // MARK: - 底部快捷操作底栏
     private var bottomActionBar: some View {
-        HStack(spacing: 8) {
-            // 在主日历中定位
+        let accent = theme.accent
+        return HStack(spacing: 8) {
             Button(action: {
                 store.focusAndPulse(on: event)
             }) {
                 HStack(spacing: 5) {
                     Image(systemName: "calendar")
-                        .font(.system(size: 11, weight: .bold))
+                        .font(.system(size: 11, weight: .semibold))
                     Text("在日历中定位")
-                        .font(.system(size: isCompact ? 11 : 12, weight: .semibold))
+                        .font(.system(size: isCompact ? 11 : 12, weight: .medium))
                 }
-                .foregroundStyle(.primary)
+                .foregroundStyle(theme.inkPrimary)
                 .frame(maxWidth: .infinity)
                 .padding(.vertical, isCompact ? 7 : 8.5)
                 .background(
-                    RoundedRectangle(cornerRadius: 10, style: .continuous)
-                        .fill(Color.primary.opacity(store.isDarkMode ? 0.1 : 0.06))
+                    Capsule()
+                        .fill(theme.pillInactive)
                 )
             }
-            .buttonStyle(.plain)
+            .buttonStyle(.tactile)
 
-            // 生成分享海报
             Button(action: onOpenPoster) {
                 HStack(spacing: 5) {
                     Image(systemName: "photo.on.rectangle")
                         .font(.system(size: 11, weight: .bold))
                     Text("生成专属海报")
-                        .font(.system(size: isCompact ? 11 : 12, weight: .bold))
+                        .font(.system(size: isCompact ? 11 : 12, weight: .semibold))
                 }
-                .foregroundStyle(.white)
+                .foregroundStyle(theme.onPrimaryButton)
                 .frame(maxWidth: .infinity)
                 .padding(.vertical, isCompact ? 7 : 8.5)
                 .background(
-                    RoundedRectangle(cornerRadius: 10, style: .continuous)
-                        .fill(
-                            LinearGradient(
-                                colors: [themeColor, themeColor.opacity(0.85)],
-                                startPoint: .topLeading,
-                                endPoint: .bottomTrailing
-                            )
-                        )
+                    Capsule()
+                        .fill(theme.primaryButtonFill)
                 )
-                .shadow(color: themeColor.opacity(0.3), radius: 4, x: 0, y: 2)
+                .shadow(color: accent.opacity(0.28), radius: 4, x: 0, y: 2)
             }
-            .buttonStyle(.plain)
+            .buttonStyle(.tactile)
         }
     }
 

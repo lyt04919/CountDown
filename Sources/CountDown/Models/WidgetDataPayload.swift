@@ -94,7 +94,7 @@ public struct WidgetEventItem: Codable, Identifiable, Hashable {
         self.includesToday = try c.decodeIfPresent(Bool.self, forKey: .includesToday) ?? false
         self.isLunar = try c.decodeIfPresent(Bool.self, forKey: .isLunar) ?? false
         self.categoryName = try c.decodeIfPresent(String.self, forKey: .categoryName) ?? "自定义"
-        self.colorHex = try c.decodeIfPresent(String.self, forKey: .colorHex) ?? "#2563EB"
+        self.colorHex = try c.decodeIfPresent(String.self, forKey: .colorHex) ?? "#B85D3B"
         self.iconName = try c.decodeIfPresent(String.self, forKey: .iconName) ?? "hourglass"
         self.workingDays = try c.decodeIfPresent(Int.self, forKey: .workingDays)
         self.isPinned = try c.decodeIfPresent(Bool.self, forKey: .isPinned) ?? false
@@ -106,39 +106,11 @@ public struct WidgetEventItem: Codable, Identifiable, Hashable {
     }
 
     public func nextOccurrence(at referenceDate: Date) -> Date {
-        let cal = Calendar(identifier: .gregorian)
-        let today = cal.startOfDay(for: referenceDate)
-        var candidate = cal.startOfDay(for: targetDate)
-
-        switch repeatRule {
-        case .none:
-            return candidate
-        case .daily:
-            while candidate < today {
-                candidate = cal.date(byAdding: .day, value: 1, to: candidate) ?? candidate
-            }
-            return candidate
-        case .weekly:
-            while candidate < today {
-                candidate = cal.date(byAdding: .day, value: 7, to: candidate) ?? candidate
-            }
-            return candidate
-        case .monthly:
-            while candidate < today {
-                candidate = cal.date(byAdding: .month, value: 1, to: candidate) ?? candidate
-            }
-            return candidate
-        case .yearly:
-            while candidate < today {
-                candidate = cal.date(byAdding: .year, value: 1, to: candidate) ?? candidate
-            }
-            return candidate
-        case .lunarYearly:
-            return WidgetCalendarMath.nextLunarOccurrence(targetDate: targetDate, referenceDate: referenceDate)
-        }
+        WidgetCalendarMath.nextOccurrence(targetDate: targetDate, referenceDate: referenceDate, rule: repeatRule)
     }
 
     public func resolvedIsElapsedAnniversary(at referenceDate: Date) -> Bool {
+        guard repeatRule == .none else { return false }
         let cal = Calendar(identifier: .gregorian)
         let start = cal.startOfDay(for: referenceDate)
         let end = cal.startOfDay(for: nextOccurrence(at: referenceDate))
@@ -249,7 +221,7 @@ public struct WidgetEventItem: Codable, Identifiable, Hashable {
     public func resolvedMilestoneBadge(at referenceDate: Date) -> String? {
         guard let info = resolvedMilestone(at: referenceDate) else { return nil }
         if info.daysLeft == 0 {
-            return "🎉 今天满 \(info.title)"
+            return "今天满 \(info.title)"
         }
         return "距 \(info.title) 还有 \(info.daysLeft) 天"
     }
@@ -297,19 +269,22 @@ public struct WidgetTodoItem: Codable, Identifiable, Hashable {
     public let id: String
     public let title: String
     public let scheduledDate: Date
+    public let hasDueDate: Bool
+    public var dueDate: Date? { hasDueDate ? scheduledDate : nil }
     public let timeTag: String
-    public let isCompleted: Bool
+    public var isCompleted: Bool
     public let priorityColorHex: String
     public let priorityRank: Int
 
     enum CodingKeys: String, CodingKey {
-        case id, title, scheduledDate, timeTag, isCompleted, priorityColorHex, priorityRank
+        case id, title, scheduledDate, hasDueDate, timeTag, isCompleted, priorityColorHex, priorityRank
     }
 
     public init(
         id: String,
         title: String,
         scheduledDate: Date,
+        hasDueDate: Bool = true,
         timeTag: String,
         isCompleted: Bool,
         priorityColorHex: String,
@@ -318,6 +293,7 @@ public struct WidgetTodoItem: Codable, Identifiable, Hashable {
         self.id = id
         self.title = title
         self.scheduledDate = scheduledDate
+        self.hasDueDate = hasDueDate
         self.timeTag = timeTag
         self.isCompleted = isCompleted
         self.priorityColorHex = priorityColorHex
@@ -329,9 +305,10 @@ public struct WidgetTodoItem: Codable, Identifiable, Hashable {
         self.id = try c.decode(String.self, forKey: .id)
         self.title = try c.decode(String.self, forKey: .title)
         self.scheduledDate = try c.decode(Date.self, forKey: .scheduledDate)
+        self.hasDueDate = try c.decodeIfPresent(Bool.self, forKey: .hasDueDate) ?? true
         self.timeTag = try c.decodeIfPresent(String.self, forKey: .timeTag) ?? ""
         self.isCompleted = try c.decodeIfPresent(Bool.self, forKey: .isCompleted) ?? false
-        self.priorityColorHex = try c.decodeIfPresent(String.self, forKey: .priorityColorHex) ?? "#2563EB"
+        self.priorityColorHex = try c.decodeIfPresent(String.self, forKey: .priorityColorHex) ?? "#3D6373"
         self.priorityRank = try c.decodeIfPresent(Int.self, forKey: .priorityRank) ?? 2
     }
 }
@@ -346,10 +323,11 @@ public struct WidgetDataPayload: Codable {
     public var todos: [WidgetTodoItem]
     public let offDayKeys: [String]
     public let makeupDayKeys: [String]
+    public let visualStyleRaw: String?
 
     enum CodingKeys: String, CodingKey {
         case lastUpdated, todayDateString, todayLunarString
-        case showWorkdaysOnly, events, todos, offDayKeys, makeupDayKeys
+        case showWorkdaysOnly, events, todos, offDayKeys, makeupDayKeys, visualStyleRaw
     }
 
     public init(
@@ -360,7 +338,8 @@ public struct WidgetDataPayload: Codable {
         events: [WidgetEventItem],
         todos: [WidgetTodoItem] = [],
         offDayKeys: [String] = [],
-        makeupDayKeys: [String] = []
+        makeupDayKeys: [String] = [],
+        visualStyleRaw: String? = nil
     ) {
         self.lastUpdated = lastUpdated
         self.todayDateString = todayDateString
@@ -370,6 +349,7 @@ public struct WidgetDataPayload: Codable {
         self.todos = todos
         self.offDayKeys = offDayKeys
         self.makeupDayKeys = makeupDayKeys
+        self.visualStyleRaw = visualStyleRaw
     }
 
     public init(from decoder: Decoder) throws {
@@ -382,6 +362,7 @@ public struct WidgetDataPayload: Codable {
         self.todos = try c.decodeIfPresent([WidgetTodoItem].self, forKey: .todos) ?? []
         self.offDayKeys = try c.decodeIfPresent([String].self, forKey: .offDayKeys) ?? []
         self.makeupDayKeys = try c.decodeIfPresent([String].self, forKey: .makeupDayKeys) ?? []
+        self.visualStyleRaw = try c.decodeIfPresent(String.self, forKey: .visualStyleRaw)
     }
 }
 
@@ -477,32 +458,67 @@ public enum WidgetCalendarMath {
         return nil
     }
 
-    public static func nextLunarOccurrence(targetDate: Date, referenceDate: Date) -> Date {
-        let targetComps = chineseCalendar.dateComponents([.month, .day, .isLeapMonth], from: targetDate)
-        guard let tMonth = targetComps.month, let tDay = targetComps.day else {
-            return targetDate
-        }
-        let isLeap = targetComps.isLeapMonth ?? false
-        let startOfToday = gregorianCalendar.startOfDay(for: referenceDate)
-        let refYear = gregorianCalendar.component(.year, from: referenceDate)
+    static func lunarYear(for date: Date) -> Int {
+        let start = chineseCalendar.dateInterval(of: .year, for: date)?.start ?? date
+        return gregorianCalendar.component(.year, from: start)
+    }
 
-        for yearOffset in 0...2 {
-            let year = refYear + yearOffset
-            if let approx = gregorianCalendar.date(from: DateComponents(year: year, month: max(1, min(12, tMonth)), day: min(28, tDay))) {
-                for offset in -50...50 {
-                    if let test = gregorianCalendar.date(byAdding: .day, value: offset, to: approx) {
-                        let comps = chineseCalendar.dateComponents([.month, .day, .isLeapMonth], from: test)
-                        if comps.month == tMonth && comps.day == tDay {
-                            let matchLeap = isLeap ? (comps.isLeapMonth == true) : (comps.isLeapMonth != true)
-                            if matchLeap && gregorianCalendar.startOfDay(for: test) >= startOfToday {
-                                return test
-                            }
-                        }
-                    }
-                }
-            }
+    static func gregorianDate(lunarYear: Int, month: Int, day: Int, isLeap: Bool) -> Date? {
+        let gregorian = gregorianCalendar
+        let chinese = chineseCalendar
+        guard let midyear = gregorian.date(from: DateComponents(year: lunarYear, month: 6, day: 1)) else { return nil }
+        var components = chinese.dateComponents([.era, .year], from: midyear)
+        components.month = month
+        components.day = day
+        components.isLeapMonth = isLeap
+        guard let date = chinese.date(from: components) else { return nil }
+        let actual = chinese.dateComponents([.era, .year, .month, .day, .isLeapMonth], from: date)
+        guard actual.era == components.era, actual.year == components.year,
+              actual.month == month, actual.day == day,
+              (actual.isLeapMonth ?? false) == isLeap else { return nil }
+        return date
+    }
+
+    static func nextOccurrence(targetDate: Date, referenceDate: Date, rule: WidgetRepeatRule) -> Date {
+        let cal = gregorianCalendar
+        let anchor = cal.startOfDay(for: targetDate)
+        let today = cal.startOfDay(for: referenceDate)
+        guard rule != .none, anchor < today else { return anchor }
+
+        switch rule {
+        case .none, .daily:
+            return today
+        case .weekly:
+            let days = cal.dateComponents([.day], from: anchor, to: today).day ?? 0
+            return cal.date(byAdding: .day, value: (7 - days % 7) % 7, to: today) ?? today
+        case .monthly, .yearly:
+            let unit: Calendar.Component = rule == .monthly ? .month : .year
+            let anchorPeriod = cal.dateInterval(of: unit, for: anchor)?.start ?? anchor
+            let currentPeriod = cal.dateInterval(of: unit, for: today)?.start ?? today
+            let step = cal.dateComponents([unit], from: anchorPeriod, to: currentPeriod).value(for: unit) ?? 0
+            let candidate = cal.date(byAdding: unit, value: step, to: anchor) ?? anchor
+            return candidate >= today ? candidate : (cal.date(byAdding: unit, value: step + 1, to: anchor) ?? anchor)
+        case .lunarYearly:
+            return nextLunarOccurrence(targetDate: anchor, referenceDate: today)
         }
-        return targetDate
+    }
+
+    public static func nextLunarOccurrence(targetDate: Date, referenceDate: Date) -> Date {
+        let today = gregorianCalendar.startOfDay(for: referenceDate)
+        let anchor = gregorianCalendar.startOfDay(for: targetDate)
+        guard anchor < today else { return anchor }
+        let components = chineseCalendar.dateComponents([.month, .day, .isLeapMonth], from: anchor)
+        guard let month = components.month, let day = components.day else { return anchor }
+        let year = lunarYear(for: today)
+        for candidateYear in year...(year + 1) {
+            // 无对应闰月时用同月的非闰月，无三十时用该月廿九。
+            let isLeap = components.isLeapMonth == true
+                && gregorianDate(lunarYear: candidateYear, month: month, day: 1, isLeap: true) != nil
+            let date = gregorianDate(lunarYear: candidateYear, month: month, day: day, isLeap: isLeap)
+                ?? gregorianDate(lunarYear: candidateYear, month: month, day: min(29, day), isLeap: isLeap)
+            if let date, date >= today { return date }
+        }
+        return anchor
     }
 
     // 统一共享存储路径（支持 App Group 优先 + Application Support 兜底）
@@ -518,17 +534,34 @@ public enum WidgetCalendarMath {
         urls.append(appSupport.appendingPathComponent("CountDown/widget_data.json"))
         return urls
     }
+}
 
-    public static func stateStorageURL() -> URL {
-        let appSupport = FileManager.default.urls(for: .applicationSupportDirectory, in: .userDomainMask).first!
-        let unifiedURL = appSupport.appendingPathComponent("CountDown/state_v1.json")
-        if FileManager.default.fileExists(atPath: unifiedURL.path) {
-            return unifiedURL
-        }
-        let legacyURL = appSupport.appendingPathComponent("CountDownWorkbench/state_v1.json")
-        if FileManager.default.fileExists(atPath: legacyURL.path) {
-            return legacyURL
-        }
-        return unifiedURL
+struct WidgetTodoChange: Codable {
+    static let notificationName = Notification.Name("com.liyuteng.CountDown.widgetDidToggleTodo")
+
+    let todoId: UUID
+    let isCompleted: Bool
+    let date: Date
+
+    static var directory: URL {
+        FileManager.default.urls(for: .applicationSupportDirectory, in: .userDomainMask)[0]
+            .appendingPathComponent("CountDown/widget_todo_changes", isDirectory: true)
+    }
+
+    func save(in directory: URL = Self.directory) throws {
+        try FileManager.default.createDirectory(at: directory, withIntermediateDirectories: true)
+        let url = directory.appendingPathComponent(UUID().uuidString + ".json")
+        try JSONEncoder().encode(self).write(to: url, options: .atomic)
+    }
+
+    static func pending(in directory: URL = Self.directory) -> [(URL, Self)] {
+        let urls = (try? FileManager.default.contentsOfDirectory(
+            at: directory, includingPropertiesForKeys: nil, options: .skipsHiddenFiles
+        )) ?? []
+        return urls.compactMap { url -> (URL, Self)? in
+            guard url.pathExtension == "json", let data = try? Data(contentsOf: url),
+                  let change = try? JSONDecoder().decode(Self.self, from: data) else { return nil }
+            return (url, change)
+        }.sorted { $0.1.date < $1.1.date }
     }
 }

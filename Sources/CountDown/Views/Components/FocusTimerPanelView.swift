@@ -9,13 +9,24 @@ struct FocusTimerPanelView: View {
     var showOverviewSwitch: Bool = false
     var onSwitchToOverview: (() -> Void)? = nil
 
+    @Environment(\.appTheme) private var theme
     @State private var iconPulse: Bool = false
+    @Namespace private var presetNamespace
 
     // 常用直接专注时长选项（分钟）
     private let presetMinutes: [Int] = [15, 25, 45, 60]
 
     private var themeColor: Color {
-        Color(hex: store.currentPomodoroPhase.themeColorHex)
+        switch theme.style {
+        case .editorialPaper:
+            return Color(hex: store.currentPomodoroPhase.themeColorHex)
+        case .butterHatch:
+            return store.currentPomodoroPhase == .focus ? theme.inkPrimary : theme.positive
+        case .native:
+            return theme.accent
+        case .basaltPeriod:
+            return theme.inkPrimary
+        }
     }
 
     private var phaseStatusText: String {
@@ -23,7 +34,7 @@ struct FocusTimerPanelView: View {
             return store.currentPomodoroPhase == .focus ? "专注中" : "\(store.currentPomodoroPhase.rawValue)中"
         }
         if store.focusRemainingSeconds <= 0 || store.focusCompletedCelebration {
-            return store.currentPomodoroPhase == .focus ? "已完成 🎉" : "休息结束"
+            return store.currentPomodoroPhase == .focus ? "专注已完成" : "休息结束"
         }
         if store.focusRemainingSeconds < store.currentPhaseTotalSeconds {
             return "已暂停"
@@ -93,21 +104,25 @@ struct FocusTimerPanelView: View {
                             }
                         }) {
                             Text("\(mins)m")
-                                .font(.system(size: isCompact ? 11 : 11.5, weight: isSel ? .bold : .medium))
-                                .foregroundStyle(isSel ? Color.white : .secondary)
-                                .padding(.horizontal, isCompact ? 7 : 9)
+                                .font(.system(size: isCompact ? 11 : 11.5, weight: isSel ? .semibold : .medium))
+                                .foregroundStyle(isSel ? theme.onAccent : theme.inkSecondary)
+                                .padding(.horizontal, isCompact ? 7.5 : 9.5)
                                 .padding(.vertical, 4.5)
-                                .background(
-                                    Capsule().fill(isSel ? themeColor : Color.clear)
-                                )
+                                .background {
+                                    if isSel {
+                                        Capsule()
+                                            .fill(themeColor)
+                                            .matchedGeometryEffect(id: "focusPresetPill", in: presetNamespace)
+                                    }
+                                }
                         }
-                        .buttonStyle(.plain)
+                        .buttonStyle(.tactile)
                         .help("设置为 \(mins) 分钟专注")
                     }
                 }
                 .padding(3)
-                .background(Capsule().fill(Color.primary.opacity(store.isDarkMode ? 0.08 : 0.05)))
-                .overlay(Capsule().strokeBorder(Color.primary.opacity(0.08), lineWidth: 0.8))
+                .background(Capsule().fill(theme.pillInactive))
+                .capsuleBorder(theme.hairline, lineWidth: 0.8)
             } else {
                 // 休息阶段徽章
                 HStack(spacing: 5) {
@@ -120,7 +135,7 @@ struct FocusTimerPanelView: View {
                 .padding(.horizontal, 10)
                 .padding(.vertical, 5)
                 .background(Capsule().fill(themeColor.opacity(0.12)))
-                .overlay(Capsule().strokeBorder(themeColor.opacity(0.28), lineWidth: 0.8))
+                .capsuleBorder(themeColor.opacity(0.28), lineWidth: 0.8)
             }
 
             Spacer(minLength: 4)
@@ -140,9 +155,9 @@ struct FocusTimerPanelView: View {
                     .padding(.horizontal, 9)
                     .padding(.vertical, 5)
                     .background(Capsule().fill(themeColor.opacity(0.12)))
-                    .overlay(Capsule().strokeBorder(themeColor.opacity(0.28), lineWidth: 0.8))
+                    .capsuleBorder(themeColor.opacity(0.28), lineWidth: 0.8)
                 }
-                .buttonStyle(.plain)
+                .buttonStyle(.tactile)
                 .help("进入全屏沉浸专注模式 (按 ESC 退出)")
             }
         }
@@ -169,9 +184,9 @@ struct FocusTimerPanelView: View {
             }) {
                 Image(systemName: "checkmark")
                     .font(.system(size: 9, weight: .bold))
-                    .foregroundStyle(.white)
+                    .foregroundStyle(theme.onPositive)
                     .frame(width: 18, height: 18)
-                    .background(Circle().fill(Color(hex: "#10B981")))
+                    .background(Circle().fill(theme.positive))
             }
             .buttonStyle(.plain)
             .help("完成并取消关联该待办")
@@ -183,9 +198,9 @@ struct FocusTimerPanelView: View {
             }) {
                 Image(systemName: "xmark")
                     .font(.system(size: 8.5, weight: .bold))
-                    .foregroundStyle(.secondary)
+                    .foregroundStyle(theme.inkSecondary)
                     .frame(width: 18, height: 18)
-                    .background(Circle().fill(Color.primary.opacity(0.08)))
+                    .background(Circle().fill(theme.pillInactive))
             }
             .buttonStyle(.plain)
             .help("取消关联待办")
@@ -193,11 +208,9 @@ struct FocusTimerPanelView: View {
         .padding(.horizontal, 10)
         .padding(.vertical, 5)
         .background(
-            Capsule().fill(themeColor.opacity(store.isDarkMode ? 0.14 : 0.08))
+            Capsule().fill(theme.surface())
         )
-        .overlay(
-            Capsule().strokeBorder(themeColor.opacity(0.22), lineWidth: 0.8)
-        )
+        .capsuleBorder(themeColor.opacity(0.32), lineWidth: 1)
         .padding(.horizontal, 2)
     }
 
@@ -208,24 +221,18 @@ struct FocusTimerPanelView: View {
         let strokeWidth: CGFloat = isCompact ? 7.5 : 8.5
 
         return ZStack {
-            // 背景底环
             Circle()
-                .stroke(Color.primary.opacity(0.08), lineWidth: strokeWidth)
+                .stroke(theme.hairline, lineWidth: strokeWidth)
                 .frame(width: circleSize, height: circleSize)
 
             let totalSec = Double(store.currentPhaseTotalSeconds)
             let leftSec = Double(store.focusRemainingSeconds)
             let progress = min(1.0, max(0.0, 1.0 - (leftSec / totalSec)))
 
-            // 动态进度彩色环
             Circle()
                 .trim(from: 0.0, to: CGFloat(progress))
                 .stroke(
-                    LinearGradient(
-                        colors: [themeColor, themeColor.opacity(0.72)],
-                        startPoint: .topLeading,
-                        endPoint: .bottomTrailing
-                    ),
+                    themeColor,
                     style: StrokeStyle(lineWidth: strokeWidth, lineCap: .round)
                 )
                 .rotationEffect(.degrees(-90))
@@ -237,7 +244,7 @@ struct FocusTimerPanelView: View {
                     value: progress
                 )
 
-            // 表盘内部信息
+            // 表盘内部衬线计时信息
             VStack(spacing: isCompact ? 4 : 6) {
                 Image(systemName: store.currentPomodoroPhase.icon)
                     .font(.system(size: isCompact ? 20 : 23, weight: .semibold))
@@ -245,20 +252,21 @@ struct FocusTimerPanelView: View {
                     .scaleEffect(store.isFocusRunning && iconPulse ? 1.08 : 1.0)
 
                 Text(store.formattedFocusTimer)
-                    .font(.system(size: isCompact ? 34 : 40, weight: .heavy, design: .rounded))
-                    .monospacedDigit()
-                    .foregroundStyle(.primary)
+                    .font(theme.numberFont(size: isCompact ? 34 : 42, weight: .bold))
+                    .foregroundStyle(theme.inkPrimary)
+                    .contentTransition(.numericText(countsDown: true))
+                    .animation(.snappy(duration: 0.2), value: store.focusRemainingSeconds)
 
                 Text(phaseStatusText)
                     .font(.system(size: isCompact ? 11 : 11.5, weight: .medium))
-                    .foregroundStyle(store.focusCompletedCelebration ? themeColor : .secondary)
-                    .padding(.horizontal, 8)
-                    .padding(.vertical, 2.5)
+                    .foregroundStyle(store.focusCompletedCelebration ? themeColor : theme.inkSecondary)
+                    .padding(.horizontal, 9)
+                    .padding(.vertical, 3)
                     .background(
                         Capsule().fill(
                             store.focusCompletedCelebration
-                                ? themeColor.opacity(0.12)
-                                : Color.primary.opacity(0.05)
+                                ? themeColor.opacity(0.14)
+                                : theme.pillInactive
                         )
                     )
             }
@@ -285,13 +293,13 @@ struct FocusTimerPanelView: View {
                         Text("开始\(nextBreak.rawValue) (\(nextBreak.defaultMinutes)m)")
                             .font(.system(size: isCompact ? 12.5 : 13.5, weight: .bold))
                     }
-                    .foregroundStyle(.white)
+                    .foregroundStyle(theme.style == .editorialPaper ? .white : theme.onPositive) // fixed-dark-surface
                     .padding(.horizontal, isCompact ? 16 : 20)
                     .padding(.vertical, isCompact ? 8 : 9.5)
-                    .background(Capsule().fill(breakColor))
+                    .background(Capsule().fill(theme.style == .editorialPaper ? breakColor : theme.positive))
                     .shadow(color: breakColor.opacity(0.32), radius: 8, y: 2)
                 }
-                .buttonStyle(.plain)
+                .buttonStyle(.tactile)
 
                 Button(action: {
                     withAnimation(.spring(response: 0.25, dampingFraction: 0.8)) {
@@ -300,13 +308,12 @@ struct FocusTimerPanelView: View {
                 }) {
                     Text("下一轮")
                         .font(.system(size: isCompact ? 12 : 13, weight: .semibold))
-                        .foregroundStyle(.secondary)
+                        .foregroundStyle(theme.inkSecondary)
                         .padding(.horizontal, isCompact ? 12 : 14)
                         .padding(.vertical, isCompact ? 8 : 9.5)
-                        .background(Capsule().fill(Color.primary.opacity(0.06)))
-                        .overlay(Capsule().strokeBorder(Color.primary.opacity(0.08), lineWidth: 0.8))
+                        .background(Capsule().fill(theme.pillInactive))
                 }
-                .buttonStyle(.plain)
+                .buttonStyle(.tactile)
                 .help("跳过休息，直接开始下一轮 \(store.selectedFocusMinutes) 分钟专注")
             }
         } else if store.currentPomodoroPhase != .focus {
@@ -325,13 +332,13 @@ struct FocusTimerPanelView: View {
                             Text("开始下一轮专注")
                                 .font(.system(size: isCompact ? 12.5 : 13.5, weight: .bold))
                         }
-                        .foregroundStyle(.white)
+                        .foregroundStyle(theme.style == .native ? theme.onPrimaryButton : theme.onAccent)
                         .padding(.horizontal, isCompact ? 18 : 22)
                         .padding(.vertical, isCompact ? 8 : 9.5)
-                        .background(Capsule().fill(focusColor))
+                        .background(Capsule().fill(theme.style == .native ? theme.primaryButtonFill : theme.accent))
                         .shadow(color: focusColor.opacity(0.32), radius: 8, y: 2)
                     }
-                    .buttonStyle(.plain)
+                    .buttonStyle(.tactile)
                 }
             } else {
                 HStack(spacing: isCompact ? 10 : 12) {
@@ -346,13 +353,13 @@ struct FocusTimerPanelView: View {
                             Text(store.isFocusRunning ? "暂停" : "继续休息")
                                 .font(.system(size: isCompact ? 13 : 14, weight: .bold))
                         }
-                        .foregroundStyle(.white)
+                        .foregroundStyle(theme.style == .native ? theme.onPrimaryButton : theme.onAccent)
                         .padding(.horizontal, isCompact ? 20 : 24)
                         .padding(.vertical, isCompact ? 8 : 9.5)
-                        .background(Capsule().fill(themeColor))
+                        .background(Capsule().fill(theme.style == .native ? theme.primaryButtonFill : themeColor))
                         .shadow(color: themeColor.opacity(0.32), radius: 8, y: 2)
                     }
-                    .buttonStyle(.plain)
+                    .buttonStyle(.tactile)
 
                     Button(action: {
                         withAnimation(.spring(response: 0.25, dampingFraction: 0.8)) {
@@ -361,13 +368,12 @@ struct FocusTimerPanelView: View {
                     }) {
                         Text("结束休息")
                             .font(.system(size: isCompact ? 12 : 12.5, weight: .semibold))
-                            .foregroundStyle(.secondary)
+                            .foregroundStyle(theme.inkSecondary)
                             .padding(.horizontal, isCompact ? 11 : 13)
                             .padding(.vertical, isCompact ? 8 : 9.5)
-                            .background(Capsule().fill(Color.primary.opacity(0.06)))
-                            .overlay(Capsule().strokeBorder(Color.primary.opacity(0.08), lineWidth: 0.8))
+                            .background(Capsule().fill(theme.pillInactive))
                     }
-                    .buttonStyle(.plain)
+                    .buttonStyle(.tactile)
                     .help("提前结束休息，回到专注模式")
                 }
             }
@@ -389,13 +395,13 @@ struct FocusTimerPanelView: View {
                         )
                         .font(.system(size: isCompact ? 13 : 14, weight: .bold))
                     }
-                    .foregroundStyle(.white)
+                    .foregroundStyle(theme.style == .native ? theme.onPrimaryButton : theme.onAccent)
                     .padding(.horizontal, isCompact ? 22 : 26)
                     .padding(.vertical, isCompact ? 8 : 10)
-                    .background(Capsule().fill(themeColor))
+                    .background(Capsule().fill(theme.style == .native ? theme.primaryButtonFill : themeColor))
                     .shadow(color: themeColor.opacity(0.32), radius: 8, y: 2)
                 }
-                .buttonStyle(.plain)
+                .buttonStyle(.tactile)
 
                 // 重置按钮（记忆当前选中的专注分钟数）
                 Button(action: {
@@ -405,12 +411,11 @@ struct FocusTimerPanelView: View {
                 }) {
                     Image(systemName: "arrow.counterclockwise")
                         .font(.system(size: isCompact ? 12.5 : 13.5, weight: .semibold))
-                        .foregroundStyle(.secondary)
+                        .foregroundStyle(theme.inkSecondary)
                         .frame(width: isCompact ? 34 : 38, height: isCompact ? 34 : 38)
-                        .background(Circle().fill(Color.primary.opacity(0.06)))
-                        .overlay(Circle().strokeBorder(Color.primary.opacity(0.08), lineWidth: 0.8))
+                        .background(Circle().fill(theme.pillInactive))
                 }
-                .buttonStyle(.plain)
+                .buttonStyle(.tactile)
                 .help("重置为 \(store.selectedFocusMinutes) 分钟")
             }
         }
@@ -419,18 +424,25 @@ struct FocusTimerPanelView: View {
     // MARK: - 底部常驻状态（今日番茄数/分钟 + 4轮指示点 + 快捷跳转）
     private var bottomFooterSection: some View {
         VStack(spacing: 0) {
-            Divider()
-                .overlay(Color.primary.opacity(0.06))
+            Rectangle()
+                .fill(theme.hairline)
+                .frame(height: 1)
                 .padding(.bottom, isCompact ? 6 : 8)
 
-            HStack(spacing: 6) {
-                Text("🍅 \(store.todayPomodoroCount)")
-                    .font(.system(size: isCompact ? 11 : 11.5, weight: .bold))
-                    .foregroundStyle(.primary)
+            HStack(spacing: AppThemeTokens.Spacing.sm) {
+                HStack(spacing: AppThemeTokens.Spacing.xs) {
+                    Image(systemName: "timer")
+                        .font(.system(size: isCompact ? 10 : 10.5, weight: .semibold))
+                        .foregroundStyle(themeColor)
+                    Text("\(store.todayPomodoroCount)")
+                        .contentTransition(.numericText())
+                }
+                .font(.system(size: isCompact ? 11 : 11.5, weight: .bold))
+                .foregroundStyle(theme.inkPrimary)
 
                 Text("· \(store.focusTotalMinutesToday) 分钟")
                     .font(.system(size: isCompact ? 11 : 11.5, weight: .medium))
-                    .foregroundStyle(.secondary)
+                    .foregroundStyle(theme.inkSecondary)
 
                 // 4 轮番茄循环点阵
                 HStack(spacing: 3.5) {
@@ -442,7 +454,7 @@ struct FocusTimerPanelView: View {
                             .fill(
                                 isDone
                                     ? themeColor
-                                    : (isCurrent ? themeColor.opacity(store.isFocusRunning ? 0.65 : 0.35) : Color.primary.opacity(0.14))
+                                    : (isCurrent ? themeColor.opacity(store.isFocusRunning ? 0.65 : 0.35) : theme.pillInactive)
                             )
                             .frame(width: 5, height: 5)
                     }
@@ -462,13 +474,12 @@ struct FocusTimerPanelView: View {
                             Image(systemName: "chevron.right")
                                 .font(.system(size: 8, weight: .bold))
                         }
-                        .foregroundStyle(.secondary)
-                        .padding(.horizontal, 8)
-                        .padding(.vertical, 3.5)
-                        .background(Capsule().fill(Color.primary.opacity(0.06)))
-                        .overlay(Capsule().strokeBorder(Color.primary.opacity(0.08), lineWidth: 0.6))
+                        .foregroundStyle(theme.inkSecondary)
+                        .padding(.horizontal, 9)
+                        .padding(.vertical, 4)
+                        .background(Capsule().fill(theme.pillInactive))
                     }
-                    .buttonStyle(.plain)
+                    .buttonStyle(.tactile)
                     .help("返回倒数日与待办清单")
                 }
             }

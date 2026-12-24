@@ -1,0 +1,61 @@
+name: CI
+
+on:
+  push:
+    branches: [ main ]
+  pull_request:
+    branches: [ main ]
+
+jobs:
+  build-and-test:
+    runs-on: macos-14
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Compile app
+        run: |
+          SDK_PATH="$(xcrun --show-sdk-path)"
+          TARGET_TRIPLE="$(uname -m)-apple-macosx14.0"
+          mkdir -p .build
+          swiftc -O -parse-as-library \
+            -sdk "$SDK_PATH" \
+            -target "$TARGET_TRIPLE" \
+            Sources/CountDown/Models/*.swift \
+            Sources/CountDown/Services/*.swift \
+            Sources/CountDown/ViewModels/*.swift \
+            Sources/CountDown/Views/Components/*.swift \
+            Sources/CountDown/Views/*.swift \
+            Sources/CountDown/CountDownApp.swift \
+            -o .build/CountDown
+
+      - name: Run AppleSyncTests
+        run: |
+          SDK_PATH="$(xcrun --show-sdk-path)"
+          TARGET_TRIPLE="$(uname -m)-apple-macosx14.0"
+          mkdir -p .build
+          swiftc -sdk "$SDK_PATH" -target "$TARGET_TRIPLE" \
+            Sources/CountDown/Services/LunarCalendarHelper.swift \
+            Sources/CountDown/Services/ChinaHolidayService.swift \
+            Sources/CountDown/Models/CountdownModels.swift \
+            Sources/CountDown/Models/WidgetDataPayload.swift \
+            Sources/CountDown/Models/CalendarScheduleModels.swift \
+            Sources/CountDown/Services/AppleSyncLedger.swift \
+            Sources/CountDown/Services/AppleSyncPlanner.swift \
+            Tests/AppleSyncTests.swift \
+            -o .build/AppleSyncTests
+          ./.build/AppleSyncTests
+
+      - name: Run UIGuardTests
+        run: |
+          SDK_PATH="$(xcrun --show-sdk-path)"
+          TARGET_TRIPLE="$(uname -m)-apple-macosx14.0"
+          mkdir -p .build
+          swiftc -sdk "$SDK_PATH" -target "$TARGET_TRIPLE" \
+            Sources/CountDown/Services/LunarCalendarHelper.swift \
+            Sources/CountDown/Services/ChinaHolidayService.swift \
+            Sources/CountDown/Models/CountdownModels.swift \
+            Sources/CountDown/Models/WidgetDataPayload.swift \
+            Sources/CountDown/Models/AppDesignTheme.swift \
+            Tests/UIGuardTests.swift \
+            -o .build/UIGuardTests
+          ./.build/UIGuardTests "$PWD"

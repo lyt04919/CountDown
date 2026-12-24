@@ -39,8 +39,9 @@ enum CountdownSortOption: String, CaseIterable, Identifiable {
     }
 }
 
-// MARK: - 右侧面板主分段（升级为三合一胶囊：倒数日 | 待办 | 计时）
+// MARK: - 右侧面板主分段（四合一胶囊：日程 | 倒数日 | 待办 | 计时）
 enum SidebarMainTab: String, CaseIterable, Identifiable {
+    case schedule = "日程"
     case countdown = "倒数日"
     case todo = "待办"
     case focusTimer = "计时"
@@ -73,9 +74,9 @@ enum PomodoroPhase: String, CaseIterable, Codable {
 
     var themeColorHex: String {
         switch self {
-        case .focus: return "#F9572A"      // 活力暖橙
-        case .shortBreak: return "#10B981" // 清新翡翠绿
-        case .longBreak: return "#3B82F6"  // 宁静天空蓝
+        case .focus: return "#B85D3B"      // 复古陶土红
+        case .shortBreak: return "#5C8A6D" // 鼠尾草绿
+        case .longBreak: return "#3D6373"  // 深海石青
         }
     }
 
@@ -122,6 +123,11 @@ final class WorkbenchStore: ObservableObject {
     @Published var selectedDate: Date {
         didSet {
             todoDraftDate = selectedDate
+            if Calendar.current.isDate(selectedDate, inSameDayAs: nowDate) {
+                scheduleScopeMode = .upcoming14Days
+            } else {
+                scheduleScopeMode = .selectedDay
+            }
         }
     }
     @Published var nowDate: Date = Date()
@@ -141,6 +147,12 @@ final class WorkbenchStore: ObservableObject {
     @Published var isDarkMode: Bool = false {
         didSet { savePreferences() }
     }
+    @Published var appDesignStyle: AppDesignStyle = .editorialPaper {
+        didSet {
+            savePreferences()
+            scheduleWidgetExport()
+        }
+    }
     @Published var isWindowPinnedOnTop: Bool = false {
         didSet { savePreferences() }
     }
@@ -149,6 +161,9 @@ final class WorkbenchStore: ObservableObject {
     @Published var todoFilterMode: TodoFilterMode = .today
     @Published var todoDraftDate: Date = Date()
     @Published var shouldFocusTodoInput: Bool = false
+
+    // 日程显示范围模式（近 14 天 / 选中日期）
+    @Published var scheduleScopeMode: ScheduleScopeMode = .upcoming14Days
 
     // 联动脉冲高亮的日期
     @Published var pulsedDate: Date? = nil
@@ -170,6 +185,12 @@ final class WorkbenchStore: ObservableObject {
     // 正在编辑的倒数日（编辑模态）
     @Published var editingEvent: CountdownEvent? = nil
 
+    // 正在编辑的待办事项（窗口内模态浮层）
+    @Published var editingTodo: TodoItem? = nil
+
+    // 正在新建或编辑的系统日历日程（窗口内模态浮层）
+    @Published var editingScheduleDraft: CalendarScheduleDraft? = nil
+
     // 添加倒数日全景界面激活状态与预填日期
     @Published var isAddCountdownViewActive: Bool = false
     @Published var addCountdownPreloadedDate: Date = Date()
@@ -177,7 +198,7 @@ final class WorkbenchStore: ObservableObject {
     // 数据源
     @Published var countdowns: [CountdownEvent] = [] {
         didSet {
-            saveToDisk()
+            scheduleStateSave()
             invalidateGridCache()
             if !isApplyingRemoteSync {
                 scheduleAppleSync()
@@ -186,7 +207,7 @@ final class WorkbenchStore: ObservableObject {
     }
     @Published var todos: [TodoItem] = [] {
         didSet {
-            saveToDisk()
+            scheduleStateSave()
             invalidateGridCache()
             if !isApplyingRemoteSync {
                 scheduleAppleSync()
@@ -207,7 +228,9 @@ final class WorkbenchStore: ObservableObject {
     }
 
     // 自定义选中的菜单栏常驻事件 ID
-    @Published var userSelectedPrimaryEventId: UUID? = nil
+    @Published var userSelectedPrimaryEventId: UUID? = nil {
+        didSet { savePreferences() }
+    }
 
     // 专注番茄钟升级状态
     @Published var currentPomodoroPhase: PomodoroPhase = .focus
@@ -221,6 +244,15 @@ final class WorkbenchStore: ObservableObject {
         didSet { savePreferences() }
     }
     @Published var menuBarTitleStyle: MenuBarTitleStyle = .smart {
+        didSet { savePreferences() }
+    }
+    @Published var menuBarCustomTemplate: String = "{title} · {days}天" {
+        didSet { savePreferences() }
+    }
+    @Published var menuBarShowIcon: Bool = true {
+        didSet { savePreferences() }
+    }
+    @Published var menuBarUseShortUnit: Bool = true {
         didSet { savePreferences() }
     }
     @Published var isPreferencesSheetPresented: Bool = false
@@ -244,6 +276,12 @@ final class WorkbenchStore: ObservableObject {
     private let storageURL: URL
     private let preferencesURL: URL
     private var lastCachedMonthStart: Date?
+    @Published private(set) var stateStorageError: String?
+    private(set) var canSaveState = true
+    private var isLoadingPreferences = false
+    private var stateNeedsSave = false
+    private var stateSaveWorkItem: DispatchWorkItem?
+    private let widgetExportQueue = DispatchQueue(label: "CountDown.widget-export", qos: .utility)
     private var widgetExportWorkItem: DispatchWorkItem?
     private var appleSyncWorkItem: DispatchWorkItem?
     private var isApplyingRemoteSync: Bool = false
@@ -268,10 +306,11 @@ final class WorkbenchStore: ObservableObject {
         UNUserNotificationCenter.current().delegate = AppNotificationDelegate.shared
         loadPreferences()
         loadOrSeedDefaultData(referenceToday: today)
+        observeWidgetTodoChanges()
+        applyWidgetTodoChanges()
         exportWidgetData()
         refreshGridCache()
         startLiveClock()
-        observeWidgetTodoChanges()
         requestNotificationPermission()
         rescheduleAllReminders()
         setupAppleSync()
@@ -295,7 +334,7 @@ final class WorkbenchStore: ObservableObject {
 
     func triggerAppleSyncNow() {
         Task { @MainActor [weak self] in
-            guard let self else { return }
+            guard let self, self.flushStateSave() else { return }
             await SystemEventService.shared.syncAll(
                 countdowns: self.countdowns,
                 todos: self.todos
@@ -331,27 +370,42 @@ final class WorkbenchStore: ObservableObject {
 
     private func observeWidgetTodoChanges() {
         DistributedNotificationCenter.default().addObserver(
-            forName: Notification.Name("com.liyuteng.CountDown.widgetDidToggleTodo"),
+            forName: WidgetTodoChange.notificationName,
             object: nil,
             queue: .main
-        ) { [weak self] notification in
-            guard let payload = notification.object as? String else { return }
-            let parts = payload.split(separator: "|", maxSplits: 1)
-            guard parts.count == 2,
-                  let uuid = UUID(uuidString: String(parts[0])) else { return }
-            let newState = (parts[1] == "1")
+        ) { [weak self] _ in
             Task { @MainActor [weak self] in
-                guard let self = self else { return }
-                if let idx = self.todos.firstIndex(where: { $0.id == uuid }),
-                   self.todos[idx].isCompleted != newState {
-                    let now = Date()
-                    self.todos[idx].isCompleted = newState
-                    self.todos[idx].completedAt = newState ? now : nil
-                    self.todos[idx].updatedAt = now
-                    self.scheduleTodoReminder(for: self.todos[idx])
-                }
+                self?.applyWidgetTodoChanges()
             }
         }
+    }
+
+    func applyWidgetTodoChanges() {
+        guard canSaveState else { return }
+        let pending = WidgetTodoChange.pending()
+        guard !pending.isEmpty else { return }
+        var updated = todos
+        var changedIds = Set<UUID>()
+        for (_, change) in pending {
+            guard let index = updated.firstIndex(where: { $0.id == change.todoId }),
+                  updated[index].updatedAt < change.date else { continue }
+            updated[index].isCompleted = change.isCompleted
+            updated[index].completedAt = change.isCompleted ? change.date : nil
+            updated[index].updatedAt = change.date
+            changedIds.insert(change.todoId)
+        }
+        if !changedIds.isEmpty {
+            todos = updated
+            for todo in updated where changedIds.contains(todo.id) {
+                scheduleTodoReminder(for: todo)
+            }
+        }
+        // 保存成功后才删除操作。保存失败或退出中断时，下次可再次读取。
+        guard flushStateSave() else { return }
+        for (url, _) in pending {
+            try? FileManager.default.removeItem(at: url)
+        }
+        scheduleWidgetExport()
     }
 
     // MARK: - 实时秒表与番茄钟驱动
@@ -360,18 +414,28 @@ final class WorkbenchStore: ObservableObject {
             .autoconnect()
             .sink { [weak self] tick in
                 guard let self = self else { return }
-                let previousDay = Calendar.current.component(.day, from: self.nowDate)
-                let currentDay = Calendar.current.component(.day, from: tick)
+                let didChangeDay = !Calendar.current.isDate(self.nowDate, inSameDayAs: tick)
                 self.nowDate = tick
 
-                // 跨午夜时自动刷新日历网格、重置今日番茄统计并同步桌面小组件
-                if previousDay != currentDay {
+                // 跨午夜时自动刷新日历网格、重置今日番茄统计、刷新日程并同步桌面小组件
+                if didChangeDay {
                     self.invalidateGridCache()
                     self.todayPomodoroCount = 0
                     self.focusTotalMinutesToday = 0
                     self.lastFocusRecordDate = self.todayDateString
                     self.savePreferences()
                     self.exportWidgetData()
+                    for event in self.countdowns where event.reminderEnabled {
+                        self.scheduleReminders(for: event)
+                    }
+                    if SystemEventService.shared.isCalendarAuthorized {
+                        SystemEventService.shared.fetchSchedules(around: tick)
+                    }
+                    if SystemEventService.shared.isCalendarSyncEnabled {
+                        Task {
+                            await SystemEventService.shared.fetchEventsForCurrentMonth(referenceDate: self.displayedMonthDate)
+                        }
+                    }
                 }
 
                 // 专注倒计时驱动（基于 targetEndTime 防休眠绝对校准，向上取整防止跳过 00:01）
@@ -577,7 +641,7 @@ final class WorkbenchStore: ObservableObject {
                     .map { $0.colorHex }
 
                 // 待办分析
-                let dayTodos = todos.filter { cal.isDate($0.scheduledDate, inSameDayAs: date) }
+                let dayTodos = todos.filter { $0.dueDate.map { cal.isDate($0, inSameDayAs: date) } ?? false }
                 let hasUnfinished = dayTodos.contains { !$0.isCompleted }
                 let allDone = !dayTodos.isEmpty && !hasUnfinished
 
@@ -673,6 +737,28 @@ final class WorkbenchStore: ObservableObject {
         shouldFocusTodoInput = true
     }
 
+    func prepareAddSchedule(for date: Date) {
+        selectedDate = date
+        mainTab = .schedule
+        let eventService = SystemEventService.shared
+        if eventService.isCalendarAuthorized {
+            editingScheduleDraft = CalendarScheduleDraft.newDraft(
+                for: date,
+                defaultCalendarId: eventService.preferredNewScheduleCalendarId()
+            )
+        } else {
+            Task { @MainActor in
+                let granted = await eventService.requestCalendarAccess()
+                if granted {
+                    self.editingScheduleDraft = CalendarScheduleDraft.newDraft(
+                        for: date,
+                        defaultCalendarId: eventService.preferredNewScheduleCalendarId()
+                    )
+                }
+            }
+        }
+    }
+
     // MARK: - 过滤后的倒数日列表（支持分类、关键字搜索与多维排序）
     var filteredCountdowns: [CountdownEvent] {
         var base: [CountdownEvent]
@@ -735,11 +821,13 @@ final class WorkbenchStore: ObservableObject {
         switch todoFilterMode {
         case .today:
             return todos.filter {
-                cal.isDate($0.scheduledDate, inSameDayAs: todayStart) ||
-                (!$0.isCompleted && cal.startOfDay(for: $0.scheduledDate) < todayStart)
+                guard let dueDate = $0.dueDate else { return !$0.isCompleted }
+                return cal.isDate(dueDate, inSameDayAs: todayStart) || $0.isOverdue(relativeTo: todayStart)
             }
         case .selectedDay:
-            return todos.filter { cal.isDate($0.scheduledDate, inSameDayAs: selectedDate) }
+            return todos.filter { todo in
+                todo.dueDate.map { cal.isDate($0, inSameDayAs: selectedDate) } ?? false
+            }
         case .all:
             return todos
         }
@@ -823,6 +911,42 @@ final class WorkbenchStore: ObservableObject {
 
     func setPrimaryMenuBarEvent(_ event: CountdownEvent) {
         userSelectedPrimaryEventId = event.id
+    }
+
+    func clearPrimaryMenuBarEvent() {
+        userSelectedPrimaryEventId = nil
+    }
+
+    func formattedMenuBarCustomText(for now: Date) -> String {
+        let trimmed = menuBarCustomTemplate.trimmingCharacters(in: .whitespacesAndNewlines)
+        let template = trimmed.isEmpty ? "{title} {days}d" : menuBarCustomTemplate
+
+        let primary = primaryMenuBarEvent
+        let title = primary?.title ?? "CountDown"
+        let daysText: String
+        if let primary {
+            let isElapsed = primary.isElapsedAnniversary(from: now)
+            let val = isElapsed ? primary.elapsedAnniversaryDays(from: now) : abs(primary.daysDifference(from: now))
+            daysText = "\(val)"
+        } else {
+            daysText = "0"
+        }
+
+        let dateDf = DateFormatter()
+        dateDf.locale = Locale(identifier: "zh_CN")
+        dateDf.dateFormat = "M月d日"
+        let weekdayDf = DateFormatter()
+        weekdayDf.locale = Locale(identifier: "zh_CN")
+        weekdayDf.dateFormat = "E"
+
+        return template
+            .replacingOccurrences(of: "{title}", with: title)
+            .replacingOccurrences(of: "{days}", with: daysText)
+            .replacingOccurrences(of: "{lunar}", with: LunarCalendarHelper.fullLunarMonthDay(for: now))
+            .replacingOccurrences(of: "{date}", with: dateDf.string(from: now))
+            .replacingOccurrences(of: "{weekday}", with: weekdayDf.string(from: now))
+            .replacingOccurrences(of: "{term}", with: LunarCalendarHelper.solarTerm(for: now) ?? "")
+            .trimmingCharacters(in: .whitespaces)
     }
 
     func moveCountdown(from source: IndexSet, to destination: Int) {
@@ -915,14 +1039,21 @@ final class WorkbenchStore: ObservableObject {
     }
 
     func scheduleReminders(for event: CountdownEvent) {
-        cancelReminders(for: event)
-        guard event.reminderEnabled else { return }
-
+        let id = event.id
+        let prefix = "event-\(id.uuidString)-"
         let center = UNUserNotificationCenter.current()
-        center.requestAuthorization(options: [.alert, .sound, .badge]) { [weak self] granted, _ in
-            guard granted, let self = self else { return }
-            DispatchQueue.main.async {
-                self.performScheduling(for: event)
+        Task { @MainActor [weak self] in
+            if event.reminderEnabled {
+                guard (try? await center.requestAuthorization(options: [.alert, .sound, .badge])) == true else { return }
+            }
+            let requests = await center.pendingNotificationRequests()
+            guard let self, let latest = self.countdowns.first(where: { $0.id == id }) else { return }
+            let ids = requests.map(\.identifier).filter { $0.hasPrefix(prefix) }
+            if !latest.reminderEnabled {
+                center.removePendingNotificationRequests(withIdentifiers: ids)
+            } else if event.reminderEnabled {
+                center.removePendingNotificationRequests(withIdentifiers: ids)
+                self.performScheduling(for: latest)
             }
         }
     }
@@ -932,7 +1063,7 @@ final class WorkbenchStore: ObservableObject {
         let cal = Calendar.current
         let now = Date()
 
-        if event.isElapsedAnniversary(from: now) {
+        if event.usesMilestoneReminders(from: now) {
             // 纪念日：满百天/整周年达成提醒 + 提前筹备提醒
             let milestones = event.allAnniversaryMilestones(from: now)
             for m in milestones where !m.isCompleted {
@@ -980,14 +1111,9 @@ final class WorkbenchStore: ObservableObject {
             }
         } else {
             // 普通倒数日：按 advanceReminderDays 提前提醒
-            let target = event.nextOccurrenceDate(from: now)
             for daysBefore in event.advanceReminderDays {
-                guard let reminderDay = cal.date(byAdding: .day, value: -daysBefore, to: target) else { continue }
-                var triggerComps = cal.dateComponents([.year, .month, .day], from: reminderDay)
-                triggerComps.hour = event.reminderTimeHour
-                triggerComps.minute = event.reminderTimeMinute
-
-                if let triggerDate = cal.date(from: triggerComps), triggerDate > now {
+                if let triggerDate = event.nextStandardReminder(daysBefore: daysBefore, after: now) {
+                    let triggerComps = cal.dateComponents([.year, .month, .day, .hour, .minute], from: triggerDate)
                     let content = UNMutableNotificationContent()
                     if daysBefore == 0 {
                         content.title = "🎉 今天是「\(event.title)」！"
@@ -1035,7 +1161,7 @@ final class WorkbenchStore: ObservableObject {
 
     func scheduleTodoReminder(for item: TodoItem) {
         cancelTodoReminder(for: item)
-        guard item.reminderEnabled, !item.isCompleted else { return }
+        guard item.dueDate != nil, item.reminderEnabled, !item.isCompleted else { return }
 
         let center = UNUserNotificationCenter.current()
         center.requestAuthorization(options: [.alert, .sound, .badge]) { granted, _ in
@@ -1409,7 +1535,7 @@ final class WorkbenchStore: ObservableObject {
         var normalized = updated
         normalized.priorityColorHex = updated.priority.colorHex
         normalized.updatedAt = Date()
-        normalized.timeTag = TodoItem.buildStaticTimeTag(
+        normalized.timeTag = updated.dueDate == nil ? "无截止日期" : TodoItem.buildStaticTimeTag(
             date: updated.scheduledDate,
             priority: updated.priority,
             hasSpecificTime: updated.hasSpecificTime,
@@ -1437,6 +1563,7 @@ final class WorkbenchStore: ObservableObject {
         guard let idx = todos.firstIndex(where: { $0.id == item.id }) else { return }
         var updated = todos[idx]
         updated.scheduledDate = newDate
+        updated.hasDueDate = true
         updated.updatedAt = Date()
         updated.timeTag = TodoItem.buildStaticTimeTag(
             date: newDate,
@@ -1518,6 +1645,7 @@ final class WorkbenchStore: ObservableObject {
 
     private struct UserPreferences: Codable {
         var isDarkMode: Bool
+        var appDesignStyle: AppDesignStyle?
         var showWeekNumbers: Bool
         var showWorkdaysOnly: Bool
         var isWindowPinnedOnTop: Bool
@@ -1525,6 +1653,10 @@ final class WorkbenchStore: ObservableObject {
         var zenClockSkin: ZenClockSkin?
         var zenClockTheme: ZenClockTheme?
         var menuBarTitleStyle: MenuBarTitleStyle?
+        var menuBarCustomTemplate: String?
+        var menuBarShowIcon: Bool?
+        var menuBarUseShortUnit: Bool?
+        var userSelectedPrimaryEventId: UUID?
         var selectedFocusMinutes: Int?
         var todayPomodoroCount: Int?
         var focusTotalMinutesToday: Int?
@@ -1533,7 +1665,10 @@ final class WorkbenchStore: ObservableObject {
 
     private func migrateLegacyStorageIfNeeded(from legacyDir: URL, to targetDir: URL) {
         let fm = FileManager.default
+        let ledger = targetDir.appendingPathComponent("apple_sync_ledger.json")
         for fileName in ["state_v1.json", "preferences.json"] {
+            // 已有同步账本时，旧目录中的状态可能只是过期副本。
+            if fileName == "state_v1.json", fm.fileExists(atPath: ledger.path) { continue }
             let legacyFile = legacyDir.appendingPathComponent(fileName)
             let targetFile = targetDir.appendingPathComponent(fileName)
             if !fm.fileExists(atPath: targetFile.path) && fm.fileExists(atPath: legacyFile.path) {
@@ -1546,22 +1681,35 @@ final class WorkbenchStore: ObservableObject {
         }
     }
 
-    private func saveToDisk() {
-        let bundle = PersistedBundle(countdowns: countdowns, todos: todos)
-        let targetURL = storageURL
-        do {
-            let data = try JSONEncoder().encode(bundle)
-            DispatchQueue.global(qos: .utility).async {
-                do {
-                    try data.write(to: targetURL, options: .atomic)
-                } catch {
-                    NSLog("[CountDown] 写入 state_v1.json 失败: %@", error.localizedDescription)
-                }
-            }
-        } catch {
-            NSLog("[CountDown] 编码 state_v1.json 失败: %@", error.localizedDescription)
+    private func scheduleStateSave() {
+        guard canSaveState else { return }
+        stateNeedsSave = true
+        stateSaveWorkItem?.cancel()
+        let work = DispatchWorkItem { [weak self] in
+            _ = self?.flushStateSave()
         }
+        stateSaveWorkItem = work
+        DispatchQueue.main.asyncAfter(deadline: .now() + 0.15, execute: work)
         scheduleWidgetExport()
+    }
+
+    @discardableResult
+    func flushStateSave() -> Bool {
+        guard canSaveState else { return false }
+        stateSaveWorkItem?.cancel()
+        stateSaveWorkItem = nil
+        guard stateNeedsSave else { return true }
+        do {
+            let bundle = PersistedBundle(countdowns: countdowns, todos: todos)
+            let data = try JSONEncoder().encode(bundle)
+            try data.write(to: storageURL, options: .atomic)
+            stateNeedsSave = false
+            if stateStorageError != nil { stateStorageError = nil }
+            return true
+        } catch {
+            stateStorageError = "无法保存本地数据，苹果日历与提醒事项同步已暂停。\n\(error.localizedDescription)"
+            return false
+        }
     }
 
     private func scheduleWidgetExport() {
@@ -1615,6 +1763,7 @@ final class WorkbenchStore: ObservableObject {
 
     // MARK: - 导出 macOS 桌面小组件共享数据
     func exportWidgetData() {
+        guard canSaveState else { return }
         let today = Date()
         let cal = Calendar(identifier: .gregorian)
         let todayDateStr = LunarCalendarHelper.monthDayWeekdayFormatter.string(from: today)
@@ -1682,7 +1831,8 @@ final class WorkbenchStore: ObservableObject {
                 id: todo.id.uuidString,
                 title: todo.title,
                 scheduledDate: todo.scheduledDate,
-                timeTag: todo.timeTag,
+                hasDueDate: todo.dueDate != nil,
+                timeTag: todo.dueDate == nil ? "无截止日期" : todo.timeTag,
                 isCompleted: todo.isCompleted,
                 priorityColorHex: todo.priorityColorHex,
                 priorityRank: todo.priority.sortRank
@@ -1718,15 +1868,16 @@ final class WorkbenchStore: ObservableObject {
             events: items,
             todos: widgetTodos,
             offDayKeys: cachedOffDayKeys,
-            makeupDayKeys: cachedMakeupDayKeys
+            makeupDayKeys: cachedMakeupDayKeys,
+            visualStyleRaw: appDesignStyle.rawValue
         )
 
         if let data = try? JSONEncoder().encode(payload) {
             let urls = WidgetCalendarMath.widgetDataURLs()
-            DispatchQueue.global(qos: .utility).async {
+            widgetExportQueue.async {
                 for url in urls {
                     try? FileManager.default.createDirectory(at: url.deletingLastPathComponent(), withIntermediateDirectories: true)
-                    try? data.write(to: url)
+                    try? data.write(to: url, options: .atomic)
                 }
                 DispatchQueue.main.async {
                     WidgetCenter.shared.reloadAllTimelines()
@@ -1738,8 +1889,10 @@ final class WorkbenchStore: ObservableObject {
     }
 
     func savePreferences() {
+        guard !isLoadingPreferences else { return }
         let pref = UserPreferences(
             isDarkMode: isDarkMode,
+            appDesignStyle: appDesignStyle,
             showWeekNumbers: showWeekNumbers,
             showWorkdaysOnly: showWorkdaysOnly,
             isWindowPinnedOnTop: isWindowPinnedOnTop,
@@ -1747,6 +1900,10 @@ final class WorkbenchStore: ObservableObject {
             zenClockSkin: zenClockSkin,
             zenClockTheme: zenClockTheme,
             menuBarTitleStyle: menuBarTitleStyle,
+            menuBarCustomTemplate: menuBarCustomTemplate,
+            menuBarShowIcon: menuBarShowIcon,
+            menuBarUseShortUnit: menuBarUseShortUnit,
+            userSelectedPrimaryEventId: userSelectedPrimaryEventId,
             selectedFocusMinutes: selectedFocusMinutes,
             todayPomodoroCount: todayPomodoroCount,
             focusTotalMinutesToday: focusTotalMinutesToday,
@@ -1761,9 +1918,14 @@ final class WorkbenchStore: ObservableObject {
     }
 
     private func loadPreferences() {
+        isLoadingPreferences = true
+        defer { isLoadingPreferences = false }
         if let data = try? Data(contentsOf: preferencesURL),
            let pref = try? JSONDecoder().decode(UserPreferences.self, from: data) {
             self.isDarkMode = pref.isDarkMode
+            if let style = pref.appDesignStyle {
+                self.appDesignStyle = style
+            }
             self.showWeekNumbers = pref.showWeekNumbers
             self.showWorkdaysOnly = pref.showWorkdaysOnly
             self.isWindowPinnedOnTop = pref.isWindowPinnedOnTop
@@ -1776,6 +1938,18 @@ final class WorkbenchStore: ObservableObject {
             }
             if let style = pref.menuBarTitleStyle {
                 self.menuBarTitleStyle = style
+            }
+            if let tpl = pref.menuBarCustomTemplate {
+                self.menuBarCustomTemplate = tpl
+            }
+            if let showIcon = pref.menuBarShowIcon {
+                self.menuBarShowIcon = showIcon
+            }
+            if let shortUnit = pref.menuBarUseShortUnit {
+                self.menuBarUseShortUnit = shortUnit
+            }
+            if let primaryId = pref.userSelectedPrimaryEventId {
+                self.userSelectedPrimaryEventId = primaryId
             }
             if let mins = pref.selectedFocusMinutes, mins > 0 {
                 self.selectedFocusMinutes = mins
@@ -1797,20 +1971,28 @@ final class WorkbenchStore: ObservableObject {
     }
 
     private func loadOrSeedDefaultData(referenceToday: Date) {
-        if FileManager.default.fileExists(atPath: storageURL.path) {
-            do {
-                let data = try Data(contentsOf: storageURL)
-                let decoded = try JSONDecoder().decode(PersistedBundle.self, from: data)
-                if !decoded.countdowns.isEmpty || !decoded.todos.isEmpty {
-                    self.countdowns = decoded.countdowns
-                    self.todos = decoded.todos
-                    return
-                }
-            } catch {
-                let backupName = "state_v1.backup.\(Int(Date().timeIntervalSince1970)).json"
-                let backupURL = storageURL.deletingLastPathComponent().appendingPathComponent(backupName)
-                try? FileManager.default.copyItem(at: storageURL, to: backupURL)
-                NSLog("[CountDown] 读取 state_v1.json 失败（已备份至 %@）: %@", backupName, error.localizedDescription)
+        do {
+            let data = try Data(contentsOf: storageURL)
+            let decoded = try JSONDecoder().decode(PersistedBundle.self, from: data)
+            countdowns = decoded.countdowns
+            todos = decoded.todos
+            stateSaveWorkItem?.cancel()
+            stateSaveWorkItem = nil
+            stateNeedsSave = false
+            return
+        } catch {
+            let error = error as NSError
+            let fm = FileManager.default
+            let dir = storageURL.deletingLastPathComponent()
+            let ledger = dir.appendingPathComponent("apple_sync_ledger.json")
+            let legacyState = dir.deletingLastPathComponent()
+                .appendingPathComponent("CountDownWorkbench/state_v1.json")
+            let isMissing = error.domain == NSCocoaErrorDomain && error.code == NSFileReadNoSuchFileError
+            guard isMissing, !fm.fileExists(atPath: ledger.path), !fm.fileExists(atPath: legacyState.path) else {
+                canSaveState = false
+                stateStorageError = "无法读取本地数据，保存和苹果同步已暂停。请恢复有效的数据文件后重新启动。\n\(storageURL.path)"
+                NSLog("[CountDown] 读取 state_v1.json 失败: %@", error.localizedDescription)
+                return
             }
         }
 
@@ -1832,7 +2014,7 @@ final class WorkbenchStore: ObservableObject {
                 category: .solar,
                 repeatRule: .yearly,
                 icon: "leaf.fill",
-                colorHex: "#2563EB",
+                colorHex: "#3D6373",
                 isPinned: true
             ),
             CountdownEvent(
@@ -1843,7 +2025,7 @@ final class WorkbenchStore: ObservableObject {
                 category: .work,
                 repeatRule: .none,
                 icon: "heart.fill",
-                colorHex: "#F9572A",
+                colorHex: "#B85D3B",
                 isPinned: true
             ),
             CountdownEvent(
@@ -1854,7 +2036,7 @@ final class WorkbenchStore: ObservableObject {
                 category: .anniversary,
                 repeatRule: .lunarYearly,
                 icon: "gift.fill",
-                colorHex: "#8B5CF6"
+                colorHex: "#7A637A"
             ),
             CountdownEvent(
                 title: "小雪",
@@ -1864,7 +2046,7 @@ final class WorkbenchStore: ObservableObject {
                 category: .solar,
                 repeatRule: .yearly,
                 icon: "snowflake",
-                colorHex: "#2563EB"
+                colorHex: "#3D6373"
             ),
             CountdownEvent(
                 title: "在一起纪念日",
@@ -1874,15 +2056,15 @@ final class WorkbenchStore: ObservableObject {
                 category: .anniversary,
                 repeatRule: .none,
                 icon: "sparkles",
-                colorHex: "#10B981",
+                colorHex: "#5C8A6D",
                 includesToday: true
             )
         ]
 
         self.todos = [
-            TodoItem(title: "完成 AS1 of CIS 关键模块推导与验证", scheduledDate: referenceToday, timeTag: "今天 14:00 · 高优", isCompleted: false, priority: .high, priorityColorHex: "#F9572A"),
-            TodoItem(title: "体验 CountDown 极简毛玻璃日历与海报分享", scheduledDate: referenceToday, timeTag: "今天 16:00", isCompleted: true, priority: .normal, priorityColorHex: "#2563EB"),
-            TodoItem(title: "准备周末立冬聚餐食材清单", scheduledDate: lidongDate, timeTag: "11月7日 · 中优", isCompleted: false, priority: .medium, priorityColorHex: "#F59E0B")
+            TodoItem(title: "完成 AS1 of CIS 关键模块推导与验证", scheduledDate: referenceToday, timeTag: "今天 14:00 · 高优", isCompleted: false, priority: .high, priorityColorHex: "#B85D3B"),
+            TodoItem(title: "体验 CountDown 暖纸书卷日历与海报分享", scheduledDate: referenceToday, timeTag: "今天 16:00", isCompleted: true, priority: .normal, priorityColorHex: "#3D6373"),
+            TodoItem(title: "准备周末立冬聚餐食材清单", scheduledDate: lidongDate, timeTag: "11月7日 · 中优", isCompleted: false, priority: .medium, priorityColorHex: "#C68B3E")
         ]
     }
 }

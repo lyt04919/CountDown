@@ -31,7 +31,7 @@ enum CountdownCalendarMapper {
         let baseNotes = buildNotes(subtitle: event.subtitle, customNotes: event.customNotes)
 
         // 1. 正数纪念日：保留起始日 + 未来 N 年内关键里程碑
-        if event.isElapsedAnniversary(from: referenceDate) {
+        if event.usesMilestoneReminders(from: referenceDate) {
             var results: [PlannedCalendarEvent] = []
             let originDay = cal.startOfDay(for: event.targetDate)
             results.append(PlannedCalendarEvent(
@@ -87,7 +87,7 @@ enum CountdownCalendarMapper {
             let years = max(1, lunarYearsAhead)
 
             for _ in 0..<years {
-                let occurrence = cal.startOfDay(for: LunarCalendarHelper.nextLunarOccurrence(targetDate: event.targetDate, referenceDate: cursor))
+                let occurrence = cal.startOfDay(for: event.nextOccurrenceDate(from: cursor))
                 let lunarNotes = baseNotes.isEmpty ? "农历 \(lunarLabel)（每年农历重复）" : "\(baseNotes)\n农历 \(lunarLabel)（每年农历重复）"
                 results.append(PlannedCalendarEvent(
                     title: "\(prefix)\(event.title)",
@@ -274,26 +274,24 @@ enum TodoReminderReconciler {
     }
 
     static func hash(for todo: TodoItem) -> String {
-        let cal = Calendar(identifier: .gregorian)
-        let comps = cal.dateComponents([.year, .month, .day], from: todo.scheduledDate)
-        let dateKey = String(format: "%04d-%02d-%02d", comps.year ?? 1970, comps.month ?? 1, comps.day ?? 1)
-        let timeKey = todo.hasSpecificTime ? String(format: "%02d:%02d", todo.reminderTimeHour, todo.reminderTimeMinute) : "allday"
+        let dateKey = todo.dueDate.map(dateKey(for:)) ?? "none"
+        let timeKey = todo.dueDate != nil && todo.hasSpecificTime
+            ? String(format: "%02d:%02d", todo.reminderTimeHour, todo.reminderTimeMinute) : "allday"
         let raw = "\(todo.title)|\(dateKey)|\(timeKey)|\(todo.isCompleted)|\(todo.priority.rawValue)|\(todo.notes)"
         return sha256Hex(raw)
     }
 
     static func hash(for remote: RemoteReminderSnapshot) -> String {
-        let cal = Calendar(identifier: .gregorian)
-        let dateKey: String
-        if let due = remote.dueDate {
-            let comps = cal.dateComponents([.year, .month, .day], from: due)
-            dateKey = String(format: "%04d-%02d-%02d", comps.year ?? 1970, comps.month ?? 1, comps.day ?? 1)
-        } else {
-            dateKey = "none"
-        }
-        let timeKey = remote.hasSpecificTime ? String(format: "%02d:%02d", remote.hour, remote.minute) : "allday"
+        let dateKey = remote.dueDate.map(dateKey(for:)) ?? "none"
+        let timeKey = remote.dueDate != nil && remote.hasSpecificTime
+            ? String(format: "%02d:%02d", remote.hour, remote.minute) : "allday"
         let raw = "\(remote.title)|\(dateKey)|\(timeKey)|\(remote.isCompleted)|\(remote.priority.rawValue)|\(remote.notes)"
         return sha256Hex(raw)
+    }
+
+    private static func dateKey(for date: Date) -> String {
+        let comps = Calendar(identifier: .gregorian).dateComponents([.year, .month, .day], from: date)
+        return String(format: "%04d-%02d-%02d", comps.year ?? 1970, comps.month ?? 1, comps.day ?? 1)
     }
 
     static func reconcile(
@@ -340,10 +338,22 @@ enum TodoReminderReconciler {
         }
 
         // 1. 遍历本地已有待办，与 Ledger 及远端比对
-        for local in localTodos {
+        for var local in localTodos {
             if let link = nextLedger.todoLinks[local.id] {
                 if let remote = remoteById[link.ekReminderIdentifier] {
                     matchedRemoteIds.insert(remote.identifier)
+                    // 旧版导入无截止日期的提醒时，会记录远端哈希并把导入日期填入本地。
+                    if local.hasDueDate == nil, remote.dueDate == nil, !local.hasSpecificTime {
+                        var undated = local
+                        undated.hasDueDate = false
+                        if hash(for: undated) == link.lastSyncedHash {
+                            local = undated
+                            if hash(for: remote) == link.lastSyncedHash {
+                                remoteUpdated.append(undated)
+                                didChangeLocal = true
+                            }
+                        }
+                    }
                     let localHash = hash(for: local)
                     let remoteHash = hash(for: remote)
                     let localChanged = localHash != link.lastSyncedHash
@@ -467,6 +477,7 @@ enum TodoReminderReconciler {
             id: local.id,
             title: remote.title,
             scheduledDate: scheduled,
+            hasDueDate: remote.dueDate != nil,
             timeTag: TodoItem.buildStaticTimeTag(
                 date: scheduled,
                 priority: remote.priority,
@@ -481,7 +492,7 @@ enum TodoReminderReconciler {
             hasSpecificTime: remote.hasSpecificTime,
             reminderTimeHour: hour,
             reminderTimeMinute: minute,
-            reminderEnabled: remote.hasSpecificTime ? true : local.reminderEnabled,
+            reminderEnabled: remote.dueDate != nil && (remote.hasSpecificTime || local.reminderEnabled),
             completedPomodoros: local.completedPomodoros,
             createdAt: local.createdAt,
             completedAt: remote.isCompleted ? (remote.completionDate ?? local.completedAt ?? fallbackDate) : nil,
@@ -495,6 +506,7 @@ enum TodoReminderReconciler {
         return TodoItem(
             title: remote.title,
             scheduledDate: scheduled,
+            hasDueDate: remote.dueDate != nil,
             isCompleted: remote.isCompleted,
             priority: remote.priority,
             notes: remote.notes,

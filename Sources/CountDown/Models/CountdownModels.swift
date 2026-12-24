@@ -42,6 +42,7 @@ enum MenuBarTitleStyle: String, Codable, CaseIterable, Identifiable {
     case pinnedCountdown = "置顶倒数日"
     case todayLunar = "今日农历与节气"
     case todayDate = "公历日期与星期"
+    case custom = "自定义模板 / 文案 (支持 {title} {days} {date} {lunar})"
     case iconOnly = "极简图标"
 
     var id: String { rawValue }
@@ -52,6 +53,7 @@ enum MenuBarTitleStyle: String, Codable, CaseIterable, Identifiable {
         case .pinnedCountdown: return "置顶倒数日"
         case .todayLunar: return "农历节气"
         case .todayDate: return "公历日期"
+        case .custom: return "自定义显示"
         case .iconOnly: return "仅图标"
         }
     }
@@ -62,6 +64,7 @@ enum MenuBarTitleStyle: String, Codable, CaseIterable, Identifiable {
         case .pinnedCountdown: return "pin.fill"
         case .todayLunar: return "moon.stars.fill"
         case .todayDate: return "calendar"
+        case .custom: return "slider.horizontal.3"
         case .iconOnly: return "app.badge"
         }
     }
@@ -93,9 +96,9 @@ enum TodoPriority: String, Codable, CaseIterable, Identifiable {
 
     var colorHex: String {
         switch self {
-        case .high: return "#F9572A"
-        case .medium: return "#F59E0B"
-        case .normal: return "#2563EB"
+        case .high: return "#B85D3B"
+        case .medium: return "#C68B3E"
+        case .normal: return "#3D6373"
         }
     }
 }
@@ -183,7 +186,7 @@ struct CountdownEvent: Identifiable, Codable, Equatable {
         self.category = try container.decodeIfPresent(EventCategory.self, forKey: .category) ?? .custom
         self.repeatRule = try container.decodeIfPresent(RepeatRule.self, forKey: .repeatRule) ?? .none
         self.icon = try container.decodeIfPresent(String.self, forKey: .icon) ?? "heart.fill"
-        self.colorHex = try container.decodeIfPresent(String.self, forKey: .colorHex) ?? "#F9572A"
+        self.colorHex = try container.decodeIfPresent(String.self, forKey: .colorHex) ?? "#B85D3B"
         self.isPinned = try container.decodeIfPresent(Bool.self, forKey: .isPinned) ?? false
         self.includesToday = try container.decodeIfPresent(Bool.self, forKey: .includesToday) ?? false
         self.isLunar = try container.decodeIfPresent(Bool.self, forKey: .isLunar) ?? false
@@ -196,13 +199,33 @@ struct CountdownEvent: Identifiable, Codable, Equatable {
         self.customNotes = try container.decodeIfPresent(String.self, forKey: .customNotes) ?? ""
     }
 
+    func usesMilestoneReminders(from referenceDate: Date) -> Bool {
+        repeatRule == .none
+            && Calendar.current.compare(targetDate, to: referenceDate, toGranularity: .day) == .orderedAscending
+    }
+
+    func nextStandardReminder(daysBefore: Int, after referenceDate: Date) -> Date? {
+        let cal = Calendar(identifier: .gregorian)
+        let today = cal.startOfDay(for: referenceDate)
+        guard daysBefore >= 0,
+              let reminderToday = cal.date(bySettingHour: reminderTimeHour, minute: reminderTimeMinute, second: 0, of: today),
+              let firstReminderDay = cal.date(byAdding: .day, value: reminderToday > referenceDate ? 0 : 1, to: today),
+              let firstTarget = cal.date(byAdding: .day, value: daysBefore, to: firstReminderDay) else { return nil }
+        let occurrence = nextOccurrenceDate(from: firstTarget)
+        guard occurrence >= firstTarget,
+              let day = cal.date(byAdding: .day, value: -daysBefore, to: occurrence),
+              let reminder = cal.date(bySettingHour: reminderTimeHour, minute: reminderTimeMinute, second: 0, of: day),
+              reminder > referenceDate else { return nil }
+        return reminder
+    }
+
     // 获取下一次即将触发的提醒文案（用于详情卡片中的展示）
     func nextUpcomingReminderDescription(from referenceDate: Date = Date()) -> String? {
         guard reminderEnabled else { return nil }
         let cal = Calendar.current
         let now = referenceDate
 
-        if isElapsedAnniversary(from: referenceDate) {
+        if usesMilestoneReminders(from: referenceDate) {
             let milestones = allAnniversaryMilestones(from: referenceDate)
             for m in milestones where !m.isCompleted {
                 var candidates: [(date: Date, text: String)] = []
@@ -231,17 +254,11 @@ struct CountdownEvent: Identifiable, Codable, Equatable {
             }
             return nil
         } else {
-            let target = nextOccurrenceDate(from: referenceDate)
             var candidates: [(date: Date, text: String)] = []
             for adv in advanceReminderDays {
-                if let d = cal.date(byAdding: .day, value: -adv, to: target) {
-                    var comps = cal.dateComponents([.year, .month, .day], from: d)
-                    comps.hour = reminderTimeHour
-                    comps.minute = reminderTimeMinute
-                    if let t = cal.date(from: comps), t > now {
-                        let desc = adv == 0 ? "目标日当天" : "提前 \(adv) 天"
-                        candidates.append((date: t, text: "\(LunarCalendarHelper.shortMonthDayFormatter.string(from: t)) \(desc)"))
-                    }
+                if let date = nextStandardReminder(daysBefore: adv, after: now) {
+                    let desc = adv == 0 ? "目标日当天" : "提前 \(adv) 天"
+                    candidates.append((date: date, text: "\(LunarCalendarHelper.shortMonthDayFormatter.string(from: date)) \(desc)"))
                 }
             }
             candidates.sort { $0.date < $1.date }
@@ -294,45 +311,16 @@ struct CountdownEvent: Identifiable, Codable, Equatable {
 
     // 处理周期重复后的下一个目标日期（含农历与公历计算）
     func nextOccurrenceDate(from referenceDate: Date = Date()) -> Date {
-        let cal = Calendar.current
-        let today = cal.startOfDay(for: referenceDate)
-        var candidate = cal.startOfDay(for: targetDate)
-
-        switch repeatRule {
-        case .none:
-            return candidate
-
-        case .daily:
-            while candidate < today {
-                candidate = cal.date(byAdding: .day, value: 1, to: candidate) ?? candidate
-            }
-            return candidate
-
-        case .lunarYearly:
-            return LunarCalendarHelper.nextLunarOccurrence(targetDate: targetDate, referenceDate: referenceDate)
-
-        case .yearly:
-            while candidate < today {
-                candidate = cal.date(byAdding: .year, value: 1, to: candidate) ?? candidate
-            }
-            return candidate
-
-        case .monthly:
-            while candidate < today {
-                candidate = cal.date(byAdding: .month, value: 1, to: candidate) ?? candidate
-            }
-            return candidate
-
-        case .weekly:
-            while candidate < today {
-                candidate = cal.date(byAdding: .day, value: 7, to: candidate) ?? candidate
-            }
-            return candidate
-        }
+        WidgetCalendarMath.nextOccurrence(
+            targetDate: targetDate,
+            referenceDate: referenceDate,
+            rule: WidgetRepeatRule(rawValue: repeatRule.rawValue) ?? .none
+        )
     }
 
     // 判断是否处于正数累计模式（过去日期，或分类为纪念日且目标日为今天及以前）
     func isElapsedAnniversary(from referenceDate: Date = Date()) -> Bool {
+        guard repeatRule == .none else { return false }
         let cal = Calendar.current
         let start = cal.startOfDay(for: referenceDate)
         let end = cal.startOfDay(for: nextOccurrenceDate(from: referenceDate))
@@ -588,7 +576,7 @@ struct CountdownEvent: Identifiable, Codable, Equatable {
     func milestoneBadgeText(from referenceDate: Date = Date()) -> String? {
         guard let info = nextAnniversaryMilestone(from: referenceDate) else { return nil }
         if info.daysLeft == 0 {
-            return "🎉 今天满 \(info.title)！"
+            return "今天满 \(info.title)！"
         } else {
             return "距 \(info.title) 还有 \(info.daysLeft) 天"
         }
@@ -666,10 +654,13 @@ struct TodoItem: Identifiable, Codable, Equatable {
     var id: UUID = UUID()
     var title: String
     var scheduledDate: Date
+    // 旧文件缺少此字段，仍按原有计划日期展示。
+    var hasDueDate: Bool?
+    var dueDate: Date? { hasDueDate == false ? nil : scheduledDate }
     var timeTag: String
     var isCompleted: Bool = false
     var priority: TodoPriority = .normal
-    var priorityColorHex: String = "#2563EB"
+    var priorityColorHex: String = "#3D6373"
     var notes: String = ""
     var hasSpecificTime: Bool = false
     var reminderTimeHour: Int = 9
@@ -681,7 +672,7 @@ struct TodoItem: Identifiable, Codable, Equatable {
     var updatedAt: Date = Date()
 
     enum CodingKeys: String, CodingKey {
-        case id, title, scheduledDate, timeTag, isCompleted, priority, priorityColorHex
+        case id, title, scheduledDate, hasDueDate, timeTag, isCompleted, priority, priorityColorHex
         case notes, hasSpecificTime, reminderTimeHour, reminderTimeMinute, reminderEnabled
         case completedPomodoros, createdAt, completedAt, updatedAt
     }
@@ -690,6 +681,7 @@ struct TodoItem: Identifiable, Codable, Equatable {
         id: UUID = UUID(),
         title: String,
         scheduledDate: Date,
+        hasDueDate: Bool = true,
         timeTag: String = "",
         isCompleted: Bool = false,
         priority: TodoPriority = .normal,
@@ -707,6 +699,7 @@ struct TodoItem: Identifiable, Codable, Equatable {
         self.id = id
         self.title = title
         self.scheduledDate = scheduledDate
+        self.hasDueDate = hasDueDate
         self.priority = priority
         self.priorityColorHex = priorityColorHex ?? priority.colorHex
         self.isCompleted = isCompleted
@@ -737,6 +730,7 @@ struct TodoItem: Identifiable, Codable, Equatable {
         self.id = try c.decodeIfPresent(UUID.self, forKey: .id) ?? UUID()
         self.title = try c.decode(String.self, forKey: .title)
         self.scheduledDate = try c.decode(Date.self, forKey: .scheduledDate)
+        self.hasDueDate = try c.decodeIfPresent(Bool.self, forKey: .hasDueDate)
         self.timeTag = try c.decodeIfPresent(String.self, forKey: .timeTag) ?? ""
         self.isCompleted = try c.decodeIfPresent(Bool.self, forKey: .isCompleted) ?? false
         let decodedPriority = try c.decodeIfPresent(TodoPriority.self, forKey: .priority) ?? .normal
@@ -773,12 +767,13 @@ struct TodoItem: Identifiable, Codable, Equatable {
     }
 
     func isOverdue(relativeTo referenceDate: Date = Date()) -> Bool {
-        guard !isCompleted else { return false }
+        guard !isCompleted, dueDate != nil else { return false }
         let cal = Calendar.current
         return cal.startOfDay(for: scheduledDate) < cal.startOfDay(for: referenceDate)
     }
 
     func overdueDays(relativeTo referenceDate: Date = Date()) -> Int {
+        guard dueDate != nil else { return 0 }
         let cal = Calendar.current
         let s = cal.startOfDay(for: scheduledDate)
         let r = cal.startOfDay(for: referenceDate)
@@ -786,6 +781,7 @@ struct TodoItem: Identifiable, Codable, Equatable {
     }
 
     func dynamicDateLabel(relativeTo referenceDate: Date = Date()) -> String {
+        guard dueDate != nil else { return "无截止日期" }
         let cal = Calendar.current
         let targetDay = cal.startOfDay(for: scheduledDate)
         let today = cal.startOfDay(for: referenceDate)

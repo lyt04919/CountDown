@@ -1,3 +1,4 @@
+import EventKit
 import Foundation
 
 func assertEqual<T: Equatable>(_ lhs: T, _ rhs: T, _ message: String, file: String = #file, line: Int = #line) {
@@ -19,9 +20,14 @@ struct AppleSyncTestsMain {
     static func main() {
         testSingleCountdownPlanningAndAlarms()
         testGregorianRecurrencePlanning()
+        testAnchoredRecurrence()
+        testLunarDateRoundTrips()
+        testNextRecurringReminder()
         testLunarYearlyExpansion()
         testElapsedAnniversaryMilestoneExpansion()
         testReconcileLocalAndRemoteCreate()
+        testUndatedReminderReconciliation()
+        testScheduleEditPreservesEventKitFields()
         testReconcileRemoteCompletionAndDelete()
         testReconcileLocalDeleteTombstoneAndConflict()
         testReconcileMassDeletionGuard()
@@ -31,6 +37,154 @@ struct AppleSyncTestsMain {
 
     static func makeDate(_ y: Int, _ m: Int, _ d: Int) -> Date {
         Calendar(identifier: .gregorian).date(from: DateComponents(year: y, month: m, day: d))!
+    }
+
+    static func testAnchoredRecurrence() {
+        var event = CountdownEvent(
+            title: "纪念日", subtitle: "", targetDate: makeDate(2026, 1, 31),
+            startDate: makeDate(2026, 1, 1), category: .anniversary,
+            repeatRule: .monthly, icon: "gift", colorHex: "#2563EB", includesToday: true
+        )
+        assertEqual(event.nextOccurrenceDate(from: makeDate(2026, 2, 1)), makeDate(2026, 2, 28), "Clamp in a short month")
+        assertEqual(event.nextOccurrenceDate(from: makeDate(2026, 3, 1)), makeDate(2026, 3, 31), "Keep the original day in the next month")
+        event.repeatRule = .yearly
+        event.targetDate = makeDate(2024, 2, 29)
+        let leapDay = makeDate(2028, 2, 29)
+        assertEqual(event.nextOccurrenceDate(from: makeDate(2028, 1, 1)), leapDay, "Recover the original leap day")
+        assertTrue(!event.isElapsedAnniversary(from: leapDay), "Repeating anniversary stays in countdown mode")
+        assertEqual(CountdownCalendarMapper.planEvents(for: event, referenceDate: leapDay).first?.recurrence, .yearly, "Keep Apple Calendar recurrence on the anniversary")
+        assertEqual(WidgetCalendarMath.nextOccurrence(targetDate: event.targetDate, referenceDate: leapDay, rule: .yearly), leapDay, "Widget shares the recurrence rule")
+    }
+
+    static func testLunarDateRoundTrips() {
+        for date in [makeDate(2026, 1, 15), makeDate(2026, 2, 16), makeDate(2026, 2, 17), makeDate(2025, 7, 25)] {
+            let lunar = LunarCalendarHelper.lunarComponents(from: date)
+            assertEqual(
+                LunarCalendarHelper.gregorianDateFromLunar(lunarYear: lunar.year, lunarMonth: lunar.month, lunarDay: lunar.day, isLeap: lunar.isLeap),
+                date,
+                "Lunar round-trip needs to preserve the year and leap month"
+            )
+        }
+        assertEqual(LunarCalendarHelper.lunarComponents(from: makeDate(2026, 1, 15)).year, 2025, "Before Lunar New Year still belongs to the previous lunar year")
+        assertEqual(LunarCalendarHelper.gregorianDateFromLunar(lunarYear: 2026, lunarMonth: 2, lunarDay: 30), nil, "Reject day 30 in a short month")
+        assertTrue(LunarCalendarHelper.lunarComponents(from: makeDate(2025, 7, 25)).isLeap, "Exercise a real leap month")
+        let next = WidgetCalendarMath.nextLunarOccurrence(targetDate: makeDate(2025, 7, 25), referenceDate: makeDate(2026, 1, 15))
+        let nextLunar = LunarCalendarHelper.lunarComponents(from: next)
+        assertEqual(nextLunar.month, 6, "Use the same lunar month if there is no equivalent leap month")
+        assertTrue(!nextLunar.isLeap && next > makeDate(2026, 1, 15), "Keep the next lunar occurrence in the future")
+    }
+
+    static func testNextRecurringReminder() {
+        let day = makeDate(2026, 3, 1)
+        let afterReminder = Calendar.current.date(bySettingHour: 10, minute: 0, second: 0, of: day)!
+        var event = CountdownEvent(
+            title: "每周提醒", subtitle: "", targetDate: day, startDate: day,
+            category: .anniversary, repeatRule: .weekly, icon: "gift", colorHex: "#2563EB",
+            reminderEnabled: true, reminderTimeHour: 9
+        )
+        let expected = Calendar.current.date(bySettingHour: 9, minute: 0, second: 0, of: makeDate(2026, 3, 5))
+        assertEqual(event.nextStandardReminder(daysBefore: 3, after: afterReminder), expected, "A passed advance reminder rolls forward to the next cycle")
+        let expectedOnDay = Calendar.current.date(bySettingHour: 9, minute: 0, second: 0, of: makeDate(2026, 3, 8))
+        assertEqual(event.nextStandardReminder(daysBefore: 0, after: afterReminder), expectedOnDay, "Passed same-day reminder rolls forward")
+        event.repeatRule = .none
+        assertEqual(event.nextStandardReminder(daysBefore: 0, after: afterReminder), nil, "A one-off event does not roll forward")
+        assertTrue(!event.usesMilestoneReminders(from: day), "Keep ordinary reminders on the target day")
+    }
+
+    static func testUndatedReminderReconciliation() {
+        let now = makeDate(2026, 12, 15)
+        func snapshot(dueDate: Date?, modified: Date = now) -> RemoteReminderSnapshot {
+            RemoteReminderSnapshot(
+                identifier: "undated", externalIdentifier: nil, title: "Without a deadline",
+                dueDate: dueDate, hasSpecificTime: false, hour: 9, minute: 0,
+                isCompleted: false, completionDate: nil, priority: .normal, notes: "", lastModifiedDate: modified
+            )
+        }
+        let remote = snapshot(dueDate: nil)
+        let imported = TodoReminderReconciler.reconcile(localTodos: [], remoteReminders: [remote], ledger: AppleSyncLedgerData(), now: now)
+        let todo = imported.updatedLocalTodos[0]
+        assertEqual(todo.dueDate, nil, "An imported undated reminder must stay undated")
+        assertTrue(!todo.isOverdue(relativeTo: makeDate(2026, 12, 16)), "Undated reminder is never overdue")
+        let saved = try! JSONDecoder().decode(TodoItem.self, from: JSONEncoder().encode(todo))
+        assertEqual(saved.dueDate, nil, "Persist the absence of a deadline")
+
+        func reconcile(_ local: TodoItem, _ remote: RemoteReminderSnapshot, ledger: AppleSyncLedgerData? = nil) -> TodoReconcileResult {
+            TodoReminderReconciler.reconcile(localTodos: [local], remoteReminders: [remote], ledger: ledger ?? imported.nextLedger, now: now)
+        }
+        assertTrue(reconcile(saved, remote).remindersToUpdateRemote.isEmpty, "A second sync must not add a deadline")
+        var edited = saved
+        edited.title = "Updated title"
+        let edits = reconcile(edited, remote).remindersToUpdateRemote
+        assertEqual(edits.count, 1, "Sync the title change")
+        assertEqual(edits.first?.todo.hasDueDate, false, "A title edit must preserve the missing date")
+
+        edited.title = saved.title
+        edited.hasDueDate = true
+        let added = reconcile(edited, remote)
+        assertEqual(added.remindersToUpdateRemote.first?.todo.dueDate, now, "Allow explicitly scheduling an undated reminder")
+        let cleared = reconcile(edited, remote, ledger: added.nextLedger)
+        assertEqual(cleared.remoteDelta.updated.first?.hasDueDate, false, "A deadline removed on Apple Reminders stays removed")
+        let dated = reconcile(saved, snapshot(dueDate: now))
+        assertEqual(dated.remoteDelta.updated.first?.dueDate, now, "Import an explicitly added deadline")
+
+        var legacyJSON = try! JSONSerialization.jsonObject(with: JSONEncoder().encode(edited)) as! [String: Any]
+        legacyJSON.removeValue(forKey: "hasDueDate")
+        let legacy = try! JSONDecoder().decode(TodoItem.self, from: JSONSerialization.data(withJSONObject: legacyJSON))
+        assertEqual(legacy.dueDate, now, "Legacy dated tasks keep their stored date")
+        let migrated = reconcile(legacy, remote)
+        assertTrue(migrated.remindersToUpdateRemote.isEmpty, "Avoid exporting a legacy import's placeholder date")
+        assertEqual(migrated.remoteDelta.updated.first?.hasDueDate, false, "Persist the corrected legacy import")
+    }
+
+    static func testScheduleEditPreservesEventKitFields() {
+        let store = EKEventStore()
+        let calendar = EKCalendar(for: .event, eventStore: store)
+        let event = EKEvent(eventStore: store)
+        let start = makeDate(2026, 12, 15)
+        let end = start.addingTimeInterval(120)
+        event.calendar = calendar
+        event.title = "Original"
+        event.startDate = start
+        event.endDate = end
+        event.notes = "  Keep spacing  "
+        let rule = EKRecurrenceRule(
+            recurrenceWith: .weekly, interval: 2,
+            daysOfTheWeek: [EKRecurrenceDayOfWeek(.monday), EKRecurrenceDayOfWeek(.wednesday)],
+            daysOfTheMonth: nil, monthsOfTheYear: nil, weeksOfTheYear: nil,
+            daysOfTheYear: nil, setPositions: nil,
+            end: EKRecurrenceEnd(occurrenceCount: 8)
+        )
+        event.recurrenceRules = [rule]
+        let absoluteAlarm = start.addingTimeInterval(-3600)
+        event.alarms = [EKAlarm(relativeOffset: -900), EKAlarm(absoluteDate: absoluteAlarm)]
+        let original = CalendarScheduleItem(
+            id: "test", eventIdentifier: "test", calendarIdentifier: calendar.calendarIdentifier,
+            calendarTitle: "Test", calendarColorHex: "#2563EB", isEditable: true,
+            title: "Original", startDate: start, endDate: end, isAllDay: false,
+            location: "", notes: "  Keep spacing  ", isRecurring: true,
+            recurrence: .weekly, alarmOption: .fifteenMinutes
+        )
+        var draft = CalendarScheduleDraft.fromItem(original)
+        draft.title = "Updated"
+        draft.apply(to: event, calendar: calendar)
+        assertEqual(event.title, "Updated", "Apply the title change")
+        assertEqual(event.endDate, end, "Preserve the original duration on a title-only edit")
+        assertEqual(event.notes, "  Keep spacing  ", "Preserve unedited notes")
+        assertEqual(event.recurrenceRules?.first?.interval, 2, "Preserve the recurrence interval")
+        assertEqual(event.recurrenceRules?.first?.daysOfTheWeek?.count, 2, "Preserve the weekdays")
+        assertEqual(event.recurrenceRules?.first?.recurrenceEnd?.occurrenceCount, 8, "Preserve the recurrence limit")
+        assertEqual(event.alarms?.count, 2, "Preserve both alarms")
+        assertTrue(event.alarms?.contains { $0.absoluteDate == absoluteAlarm } == true, "Preserve the absolute alarm")
+        draft.replacesRecurrence = true
+        draft.replacesAlarms = true
+        draft.apply(to: event, calendar: calendar)
+        assertEqual(event.recurrenceRules?.first?.interval, 1, "Explicitly choosing weekly replaces the custom rule")
+        assertEqual(event.alarms?.count, 1, "Explicitly choosing a single alarm replaces the previous alarms")
+        draft.recurrence = .none
+        draft.alarmOption = .none
+        draft.apply(to: event, calendar: calendar)
+        assertTrue(event.recurrenceRules?.isEmpty != false, "Allow removing the recurrence")
+        assertTrue(event.alarms?.isEmpty != false, "Allow removing the alarms")
     }
 
     static func testSingleCountdownPlanningAndAlarms() {

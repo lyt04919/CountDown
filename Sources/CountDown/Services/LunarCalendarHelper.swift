@@ -17,19 +17,16 @@ struct LunarCalendarHelper {
     ]
 
     static func lunarComponents(from date: Date) -> (year: Int, month: Int, day: Int, isLeap: Bool) {
-        let gregYear = gregorianCalendar.component(.year, from: date)
+        let lunarYear = WidgetCalendarMath.lunarYear(for: date)
         let comps = chineseCalendar.dateComponents([.month, .day, .isLeapMonth], from: date)
         let m = max(1, min(12, comps.month ?? 1))
         let d = max(1, min(30, comps.day ?? 1))
         let isLeap = comps.isLeapMonth ?? false
-        return (gregYear, m, d, isLeap)
+        return (lunarYear, m, d, isLeap)
     }
 
-    static func gregorianDateFromLunar(lunarYear: Int, lunarMonth: Int, lunarDay: Int, isLeap: Bool = false) -> Date {
-        if let d = findGregorianDate(lunarYear: lunarYear, lunarMonth: lunarMonth, lunarDay: lunarDay, isLeap: isLeap) {
-            return d
-        }
-        return gregorianCalendar.date(from: DateComponents(year: lunarYear, month: lunarMonth, day: min(28, lunarDay))) ?? Date()
+    static func gregorianDateFromLunar(lunarYear: Int, lunarMonth: Int, lunarDay: Int, isLeap: Bool = false) -> Date? {
+        WidgetCalendarMath.gregorianDate(lunarYear: lunarYear, month: lunarMonth, day: lunarDay, isLeap: isLeap)
     }
 
     // MARK: - 静态复用 DateFormatter（极大避免每秒及每次滑动时的重复实例化）
@@ -90,51 +87,6 @@ struct LunarCalendarHelper {
         }
         let prefix = (comps.isLeapMonth == true) ? "闰" : ""
         return "\(prefix)\(lunarMonths[m - 1])\(lunarDays[d - 1])"
-    }
-
-    // MARK: - 农历按年重复推算算法
-    /// 推算农历某月某日在 referenceDate 当年或下一年的下一次公历落点
-    static func nextLunarOccurrence(targetDate: Date, referenceDate: Date) -> Date {
-        let targetComps = chineseCalendar.dateComponents([.month, .day, .isLeapMonth], from: targetDate)
-        guard let tMonth = targetComps.month, let tDay = targetComps.day else {
-            return targetDate
-        }
-        let isLeap = targetComps.isLeapMonth ?? false
-
-        let startOfToday = gregorianCalendar.startOfDay(for: referenceDate)
-        let refYear = gregorianCalendar.component(.year, from: referenceDate)
-
-        // 探测当年、下一年、再下一年的农历公历对应日
-        for yearOffset in 0...2 {
-            let candidateGregYear = refYear + yearOffset
-            // 在公历该年里查找匹配的农历日期
-            if let matched = findGregorianDate(lunarYear: candidateGregYear, lunarMonth: tMonth, lunarDay: tDay, isLeap: isLeap) {
-                if gregorianCalendar.startOfDay(for: matched) >= startOfToday {
-                    return matched
-                }
-            }
-        }
-        return targetDate
-    }
-
-    private static func findGregorianDate(lunarYear: Int, lunarMonth: Int, lunarDay: Int, isLeap: Bool) -> Date? {
-        guard let approximateDate = gregorianCalendar.date(from: DateComponents(year: lunarYear, month: max(1, min(12, lunarMonth)), day: min(28, lunarDay))) else {
-            return nil
-        }
-        // 在大概日期前后 60 天范围内寻找匹配的农历日
-        for offset in -50...50 {
-            if let testDate = gregorianCalendar.date(byAdding: .day, value: offset, to: approximateDate) {
-                let comps = chineseCalendar.dateComponents([.month, .day, .isLeapMonth], from: testDate)
-                if comps.month == lunarMonth && comps.day == lunarDay {
-                    if isLeap {
-                        if comps.isLeapMonth == true { return testDate }
-                    } else {
-                        if comps.isLeapMonth != true { return testDate }
-                    }
-                }
-            }
-        }
-        return nil
     }
 
     // MARK: - 21 世纪二十四节气天文寿星公式 (2000~2099 年精准计算)

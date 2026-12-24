@@ -12,7 +12,7 @@
 
 **Tech Stack:** macOS 14+, SwiftUI, AppKit, Combine, Foundation (Calendar / Chinese Calendar)
 
-**Spec:** [DESIGN.md](file:///Users/liyuteng/Documents/MyAPPs/CountDown/DESIGN.md)
+**Spec:** [DESIGN.md](../../../DESIGN.md)
 
 ## Global Constraints
 - 纯原生 SwiftUI / AppKit 实现，无需第三方外部依赖；

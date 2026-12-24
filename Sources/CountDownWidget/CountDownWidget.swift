@@ -13,7 +13,7 @@ private extension Color {
         case 6:
             (r, g, b) = ((int >> 16) & 0xFF, (int >> 8) & 0xFF, int & 0xFF)
         default:
-            (r, g, b) = (37, 99, 235)
+            (r, g, b) = (184, 93, 59)
         }
         self.init(
             .sRGB,
@@ -22,6 +22,178 @@ private extension Color {
             blue: Double(b) / 255,
             opacity: 1
         )
+    }
+}
+
+// MARK: - 多风格同步桌面组件设计令牌（独立编译，读取 payload.visualStyleRaw）
+private enum WidgetPaperTheme {
+    enum Style: String {
+        case editorialPaper
+        case butterHatch
+        case native
+        case basaltPeriod
+    }
+
+    static var activeStyle: Style = .editorialPaper
+
+    static func apply(raw: String?) {
+        activeStyle = raw.flatMap(Style.init(rawValue:)) ?? .editorialPaper
+    }
+
+    static func accent(isDark: Bool) -> Color {
+        switch activeStyle {
+        case .editorialPaper:
+            return isDark ? Color(widgetHex: "#D17A58") : Color(widgetHex: "#B85D3B")
+        case .butterHatch:
+            return isDark ? Color(widgetHex: "#EFE8D6") : Color(widgetHex: "#222322")
+        case .native:
+            return isDark ? Color(widgetHex: "#E9B45C") : Color(widgetHex: "#B4791F")
+        case .basaltPeriod:
+            return isDark ? Color(widgetHex: "#F2F3F3") : Color(widgetHex: "#1C1D1E")
+        }
+    }
+
+    static func accentSoft(isDark: Bool) -> Color {
+        switch activeStyle {
+        case .butterHatch:
+            return Color(widgetHex: "#F8E098").opacity(isDark ? 0.22 : 0.58)
+        case .native:
+            return Color(widgetHex: "#F2C97A").opacity(isDark ? 0.20 : 0.28)
+        case .basaltPeriod:
+            return isDark ? Color(widgetHex: "#27292B") : Color(widgetHex: "#EDEEEE")
+        case .editorialPaper:
+            return accent(isDark: isDark).opacity(isDark ? 0.18 : 0.12)
+        }
+    }
+
+    static func canvasGradient(isDark: Bool) -> [Color] {
+        switch activeStyle {
+        case .editorialPaper:
+            return isDark
+                ? [Color(widgetHex: "#1B1815"), Color(widgetHex: "#161412")]
+                : [Color(widgetHex: "#F7F3EE"), Color(widgetHex: "#F2EBE0")]
+        case .butterHatch:
+            let paper = isDark ? Color(widgetHex: "#1E1C19") : Color(widgetHex: "#F0EAD8")
+            return [paper, paper]
+        case .native:
+            return isDark
+                ? [Color(widgetHex: "#141A20"), Color(widgetHex: "#0B0B0D")]
+                : [Color(widgetHex: "#DCE5EB"), Color(widgetHex: "#F6F6F4")]
+        case .basaltPeriod:
+            let fog = isDark ? Color(widgetHex: "#111213") : Color(widgetHex: "#EEEFEF")
+            return [fog, fog]
+        }
+    }
+
+    static func surface(isDark: Bool) -> Color {
+        switch activeStyle {
+        case .editorialPaper:
+            return isDark ? Color(widgetHex: "#231F1C") : Color(widgetHex: "#FCFAF7")
+        case .butterHatch:
+            return isDark ? Color(widgetHex: "#2E2A26") : Color(widgetHex: "#FDFCF7")
+        case .native:
+            return isDark ? Color(widgetHex: "#2C2C30").opacity(0.68) : Color.white.opacity(0.75)
+        case .basaltPeriod:
+            return isDark ? Color(widgetHex: "#1C1D1F") : Color.white
+        }
+    }
+
+    static func pillInactive(isDark: Bool) -> Color {
+        switch activeStyle {
+        case .editorialPaper:
+            return isDark ? Color(widgetHex: "#2F2A25") : Color(widgetHex: "#EAE3D6")
+        case .butterHatch:
+            return isDark ? Color(widgetHex: "#322E29") : Color(widgetHex: "#E6DFC9")
+        case .native:
+            return isDark ? Color(widgetHex: "#2A2A2E") : Color(widgetHex: "#ECECE9")
+        case .basaltPeriod:
+            return isDark ? Color(widgetHex: "#27292B") : Color(widgetHex: "#EDEEEE")
+        }
+    }
+
+    static func hairline(isDark: Bool) -> Color {
+        switch activeStyle {
+        case .editorialPaper:
+            return isDark ? Color(widgetHex: "#38322C") : Color(widgetHex: "#E6DFD5")
+        case .butterHatch:
+            return isDark ? Color(widgetHex: "#443E35") : Color(widgetHex: "#D9D2BD")
+        case .native:
+            return isDark ? Color(widgetHex: "#303034") : Color(widgetHex: "#DCDCD8")
+        case .basaltPeriod:
+            return isDark ? Color(widgetHex: "#2A2C2E") : Color(widgetHex: "#E2E3E3")
+        }
+    }
+
+    static func inkPrimary(isDark: Bool) -> Color {
+        switch activeStyle {
+        case .editorialPaper:
+            return isDark ? Color(widgetHex: "#EDE7DF") : Color(widgetHex: "#1E1F22")
+        case .butterHatch:
+            return isDark ? Color(widgetHex: "#EFE8D6") : Color(widgetHex: "#222322")
+        case .native:
+            return isDark ? Color(widgetHex: "#F5F5F7") : Color(widgetHex: "#111113")
+        case .basaltPeriod:
+            return isDark ? Color(widgetHex: "#F2F3F3") : Color(widgetHex: "#161718")
+        }
+    }
+
+    static func inkSecondary(isDark: Bool) -> Color {
+        switch activeStyle {
+        case .editorialPaper:
+            return isDark ? Color(widgetHex: "#A69E95") : Color(widgetHex: "#767471")
+        case .butterHatch:
+            return isDark ? Color(widgetHex: "#A69F8E") : Color(widgetHex: "#696457")
+        case .native:
+            return isDark ? Color(widgetHex: "#98989F") : Color(widgetHex: "#6E6E73")
+        case .basaltPeriod:
+            return isDark ? Color(widgetHex: "#8F9294") : Color(widgetHex: "#7C7F81")
+        }
+    }
+
+    static func inkMuted(isDark: Bool) -> Color {
+        switch activeStyle {
+        case .editorialPaper:
+            return isDark ? Color(widgetHex: "#807971") : Color(widgetHex: "#8C8882")
+        case .butterHatch:
+            return isDark ? Color(widgetHex: "#736D60") : Color(widgetHex: "#ABA38C")
+        case .native:
+            return isDark ? Color(widgetHex: "#4A4A50") : Color(widgetHex: "#B4B4B9")
+        case .basaltPeriod:
+            return isDark ? Color(widgetHex: "#5E6163") : Color(widgetHex: "#B4B7B8")
+        }
+    }
+
+    static var sageGreen: Color {
+        switch activeStyle {
+        case .butterHatch: return Color(widgetHex: "#218871")
+        case .basaltPeriod: return Color(widgetHex: "#1C1D1E")
+        case .native: return Color(widgetHex: "#3F7D58")
+        case .editorialPaper: return Color(widgetHex: "#5C8A6D")
+        }
+    }
+
+    static let slateOcean = Color(widgetHex: "#3D6373")
+
+    static func serifTitle(_ size: CGFloat, weight: Font.Weight = .semibold) -> Font {
+        switch activeStyle {
+        case .editorialPaper, .butterHatch:
+            return .system(size: size, weight: activeStyle == .butterHatch ? .bold : weight, design: .serif)
+        case .native:
+            return .system(size: size, weight: weight == .bold ? .semibold : weight, design: .default)
+        case .basaltPeriod:
+            return .system(size: size, weight: .bold, design: .default)
+        }
+    }
+
+    static func serifNumber(_ size: CGFloat, weight: Font.Weight = .bold) -> Font {
+        switch activeStyle {
+        case .editorialPaper, .butterHatch:
+            return .system(size: size, weight: .bold, design: .serif).monospacedDigit()
+        case .native:
+            return .system(size: size, weight: .medium, design: .default).monospacedDigit()
+        case .basaltPeriod:
+            return .system(size: size, weight: weight, design: .default).monospacedDigit()
+        }
     }
 }
 
@@ -108,79 +280,25 @@ struct ToggleTodoIntent: AppIntent {
     @Parameter(title: "待办 ID")
     var todoId: String
 
-    init() {
-        self.todoId = ""
-    }
+    @Parameter(title: "已完成")
+    var isCompleted: Bool
 
-    init(todoId: String) {
+    init() {}
+
+    init(todoId: String, isCompleted: Bool) {
         self.todoId = todoId
+        self.isCompleted = isCompleted
     }
 
     func perform() async throws -> some IntentResult {
-        guard !todoId.isEmpty else { return .result() }
-
-        var toggledNewState: Bool? = nil
-
-        // 1. 立即更新共享 widget_data.json，保证小组件毫秒级刷新
-        for url in WidgetCalendarMath.widgetDataURLs() {
-            if let data = try? Data(contentsOf: url),
-               var payload = try? JSONDecoder().decode(WidgetDataPayload.self, from: data),
-               let idx = payload.todos.firstIndex(where: { $0.id == todoId }) {
-                let old = payload.todos[idx]
-                let newState = !old.isCompleted
-                toggledNewState = newState
-                payload.todos[idx] = WidgetTodoItem(
-                    id: old.id,
-                    title: old.title,
-                    scheduledDate: old.scheduledDate,
-                    timeTag: old.timeTag,
-                    isCompleted: newState,
-                    priorityColorHex: old.priorityColorHex,
-                    priorityRank: old.priorityRank
-                )
-                if let encoded = try? JSONEncoder().encode(payload) {
-                    for writeURL in WidgetCalendarMath.widgetDataURLs() {
-                        try? FileManager.default.createDirectory(at: writeURL.deletingLastPathComponent(), withIntermediateDirectories: true)
-                        try? encoded.write(to: writeURL)
-                    }
-                }
-                break
-            }
-        }
-
-        // 2. 同步持久化写入主应用 state_v1.json（确保主应用未运行时也不丢失）
-        if let newState = toggledNewState {
-            let stateURL = WidgetCalendarMath.stateStorageURL()
-            if let stateData = try? Data(contentsOf: stateURL),
-               var rootObj = try? JSONSerialization.jsonObject(with: stateData) as? [String: Any],
-               var todosArr = rootObj["todos"] as? [[String: Any]] {
-                for i in todosArr.indices {
-                    if let idStr = todosArr[i]["id"] as? String,
-                       idStr.caseInsensitiveCompare(todoId) == .orderedSame {
-                        todosArr[i]["isCompleted"] = newState
-                        if newState {
-                            todosArr[i]["completedAt"] = Date().timeIntervalSinceReferenceDate
-                        } else {
-                            todosArr[i].removeValue(forKey: "completedAt")
-                        }
-                        break
-                    }
-                }
-                rootObj["todos"] = todosArr
-                if let updatedData = try? JSONSerialization.data(withJSONObject: rootObj) {
-                    try? updatedData.write(to: stateURL)
-                }
-            }
-
-            // 3. 通知运行中的主应用内存同步更新
-            DistributedNotificationCenter.default().postNotificationName(
-                Notification.Name("com.liyuteng.CountDown.widgetDidToggleTodo"),
-                object: "\(todoId)|\(newState ? "1" : "0")",
-                userInfo: nil,
-                deliverImmediately: true
-            )
-        }
-
+        guard let id = UUID(uuidString: todoId) else { return .result() }
+        try WidgetTodoChange(todoId: id, isCompleted: isCompleted, date: Date()).save()
+        DistributedNotificationCenter.default().postNotificationName(
+            WidgetTodoChange.notificationName,
+            object: nil,
+            userInfo: nil,
+            deliverImmediately: true
+        )
         WidgetCenter.shared.reloadAllTimelines()
         return .result()
     }
@@ -241,7 +359,12 @@ struct CountDownTimelineProvider: AppIntentTimelineProvider {
     private func loadCurrentPayload(referenceDate: Date) -> WidgetDataPayload {
         for url in WidgetCalendarMath.widgetDataURLs() {
             if let data = try? Data(contentsOf: url),
-               let payload = try? JSONDecoder().decode(WidgetDataPayload.self, from: data) {
+               var payload = try? JSONDecoder().decode(WidgetDataPayload.self, from: data) {
+                for (_, change) in WidgetTodoChange.pending() {
+                    if let index = payload.todos.firstIndex(where: { UUID(uuidString: $0.id) == change.todoId }) {
+                        payload.todos[index].isCompleted = change.isCompleted
+                    }
+                }
                 return payload
             }
         }
@@ -279,7 +402,7 @@ struct CountDownTimelineProvider: AppIntentTimelineProvider {
                 daysRemaining: 3,
                 isPast: false,
                 categoryName: "工作",
-                colorHex: "#F9572A",
+                colorHex: "#B85D3B",
                 iconName: "flame.fill",
                 workingDays: 2,
                 isPinned: true
@@ -298,7 +421,7 @@ struct CountDownTimelineProvider: AppIntentTimelineProvider {
                 daysRemaining: -362,
                 isPast: true,
                 categoryName: "纪念日",
-                colorHex: "#10B981",
+                colorHex: "#5C8A6D",
                 iconName: "sparkles",
                 workingDays: nil,
                 isPinned: false
@@ -317,7 +440,7 @@ struct CountDownTimelineProvider: AppIntentTimelineProvider {
                 daysRemaining: 12,
                 isPast: false,
                 categoryName: "自定义",
-                colorHex: "#2563EB",
+                colorHex: "#3D6373",
                 iconName: "airplane",
                 workingDays: 8,
                 isPinned: false
@@ -331,7 +454,7 @@ struct CountDownTimelineProvider: AppIntentTimelineProvider {
                 scheduledDate: today,
                 timeTag: "今天 · 高优",
                 isCompleted: false,
-                priorityColorHex: "#F9572A"
+                priorityColorHex: "#B85D3B"
             ),
             WidgetTodoItem(
                 id: "todo-sample-2",
@@ -339,7 +462,7 @@ struct CountDownTimelineProvider: AppIntentTimelineProvider {
                 scheduledDate: today,
                 timeTag: "今天 · 普通",
                 isCompleted: true,
-                priorityColorHex: "#2563EB"
+                priorityColorHex: "#3D6373"
             )
         ]
 
@@ -396,14 +519,15 @@ struct WidgetResolvedData {
         let cal = Calendar(identifier: .gregorian)
         let today = cal.startOfDay(for: entryDate)
         let focused = payload.todos.filter { todo in
-            let todoDay = cal.startOfDay(for: todo.scheduledDate)
+            guard let dueDate = todo.dueDate else { return !todo.isCompleted }
+            let todoDay = cal.startOfDay(for: dueDate)
             return todoDay == today || (!todo.isCompleted && todoDay < today)
         }
         if !focused.isEmpty {
             return focused.sorted { a, b in
                 if a.isCompleted != b.isCompleted { return !a.isCompleted }
-                let aOverdue = !a.isCompleted && cal.startOfDay(for: a.scheduledDate) < today
-                let bOverdue = !b.isCompleted && cal.startOfDay(for: b.scheduledDate) < today
+                let aOverdue = !a.isCompleted && a.dueDate.map { cal.startOfDay(for: $0) < today } == true
+                let bOverdue = !b.isCompleted && b.dueDate.map { cal.startOfDay(for: $0) < today } == true
                 if aOverdue != bOverdue { return aOverdue }
                 if a.priorityRank != b.priorityRank { return a.priorityRank < b.priorityRank }
                 return a.scheduledDate < b.scheduledDate
@@ -442,7 +566,7 @@ struct WidgetResolvedData {
         }
         let days = event.resolvedDaysRemaining(at: entryDate)
         if days == 0 {
-            return ("今天", "就是今天 🎉", true)
+            return ("今天", "就是今天", true)
         } else if days > 0 {
             return ("\(days)", "天后", false)
         } else {
@@ -466,7 +590,7 @@ struct WidgetResolvedData {
         }
         let days = event.resolvedDaysRemaining(at: entryDate)
         if days == 0 {
-            return "🎯 就在今天 · \(event.targetDateString)"
+            return "就在今天 · \(event.targetDateString)"
         }
         return event.targetDateString.isEmpty ? event.subtitle : event.targetDateString
     }
@@ -476,11 +600,14 @@ struct WidgetResolvedData {
 struct CountDownWidgetEntryView: View {
     @Environment(\.widgetFamily) var family
     @Environment(\.widgetRenderingMode) var renderingMode
+    @Environment(\.colorScheme) private var colorScheme
     var entry: CountDownTimelineProvider.Entry
 
     var body: some View {
         let model = WidgetResolvedData(entry: entry)
-        let accentHex = model.primaryEvent?.colorHex ?? "#2563EB"
+        let _ = WidgetPaperTheme.apply(raw: entry.payload.visualStyleRaw)
+        let accentHex = model.primaryEvent?.colorHex ?? "#B85D3B"
+        let isDark = colorScheme == .dark
 
         Group {
             switch family {
@@ -497,16 +624,22 @@ struct CountDownWidgetEntryView: View {
         .containerBackground(for: .widget) {
             if renderingMode == .fullColor {
                 ZStack {
-                    Color(nsColor: .windowBackgroundColor).opacity(0.84)
                     LinearGradient(
-                        colors: [
-                            Color(widgetHex: accentHex).opacity(0.14),
-                            Color(widgetHex: "#3B82F6").opacity(0.05),
-                            Color(widgetHex: "#FB923C").opacity(0.06)
-                        ],
+                        colors: WidgetPaperTheme.canvasGradient(isDark: isDark),
                         startPoint: .topLeading,
                         endPoint: .bottomTrailing
                     )
+                    if WidgetPaperTheme.activeStyle == .native {
+                        RadialGradient(
+                            colors: [Color(widgetHex: "#F2C97A").opacity(isDark ? 0.16 : 0.34), .clear],
+                            center: .topTrailing,
+                            startRadius: 4,
+                            endRadius: 210
+                        )
+                    } else if WidgetPaperTheme.activeStyle == .editorialPaper {
+                        Color(widgetHex: accentHex)
+                            .opacity(isDark ? 0.06 : 0.035)
+                    }
                 }
             } else {
                 Color.clear
@@ -517,6 +650,7 @@ struct CountDownWidgetEntryView: View {
 
 // MARK: - 极细进度条组件
 private struct WidgetProgressBar: View {
+    @Environment(\.colorScheme) private var colorScheme
     let progress: Double
     let color: Color
 
@@ -524,20 +658,23 @@ private struct WidgetProgressBar: View {
         GeometryReader { geo in
             ZStack(alignment: .leading) {
                 Capsule()
-                    .fill(color.opacity(0.14))
+                    .fill(WidgetPaperTheme.pillInactive(isDark: colorScheme == .dark))
                 Capsule()
                     .fill(color)
                     .frame(width: max(geo.size.width * min(max(progress, 0.08), 1.0), 8))
                     .widgetAccentable()
             }
         }
-        .frame(height: 3)
+        .frame(height: 3.5)
     }
 }
 
 // MARK: - 小号桌面组件 (systemSmall: 1x1 专注倒数 / 极简待办)
 struct SmallWidgetView: View {
+    @Environment(\.colorScheme) private var colorScheme
     let model: WidgetResolvedData
+
+    private var isDark: Bool { colorScheme == .dark }
 
     var body: some View {
         if model.config.displayMode == .todo {
@@ -567,9 +704,9 @@ struct SmallWidgetView: View {
                 Text(topEvent.categoryName)
                     .font(.system(size: 10, weight: .bold))
                     .foregroundStyle(themeColor)
-                    .padding(.horizontal, 5.5)
+                    .padding(.horizontal, 6)
                     .padding(.vertical, 1.5)
-                    .background(Capsule().fill(themeColor.opacity(0.16)))
+                    .background(Capsule().fill(themeColor.opacity(0.14)))
 
                 Spacer()
 
@@ -585,34 +722,38 @@ struct SmallWidgetView: View {
             // 中间：醒目大数字 / 就是今天
             if hero.isToday {
                 Text("今天")
-                    .font(.system(size: 32, weight: .black, design: .rounded))
+                    .font(WidgetPaperTheme.serifTitle(32, weight: .bold))
                     .foregroundStyle(themeColor)
                     .widgetAccentable()
-                Text("就是今天 🎉")
-                    .font(.system(size: 10.5, weight: .bold))
-                    .foregroundStyle(themeColor.opacity(0.9))
+                HStack(spacing: 4) {
+                    Image(systemName: "sparkles")
+                        .font(.system(size: 10, weight: .semibold))
+                    Text("就是今天")
+                        .font(.system(size: 10.5, weight: .bold))
+                }
+                .foregroundStyle(themeColor.opacity(0.9))
             } else {
                 HStack(alignment: .firstTextBaseline, spacing: 3) {
                     if isAnniversary && topEvent.includesToday {
                         Text("第")
-                            .font(.system(size: 13, weight: .bold))
-                            .foregroundStyle(.secondary)
+                            .font(.system(size: 13, weight: .semibold))
+                            .foregroundStyle(WidgetPaperTheme.inkSecondary(isDark: isDark))
                     } else if isAnniversary {
                         Text("已")
-                            .font(.system(size: 13, weight: .bold))
-                            .foregroundStyle(.secondary)
+                            .font(.system(size: 13, weight: .semibold))
+                            .foregroundStyle(WidgetPaperTheme.inkSecondary(isDark: isDark))
                     }
 
                     Text(hero.main)
-                        .font(.system(size: 38, weight: .black, design: .rounded))
+                        .font(WidgetPaperTheme.serifNumber(38, weight: .bold))
                         .foregroundStyle(themeColor)
                         .minimumScaleFactor(0.7)
                         .lineLimit(1)
                         .widgetAccentable()
 
                     Text(isAnniversary ? "天" : hero.unit)
-                        .font(.system(size: 13, weight: .bold))
-                        .foregroundStyle(.secondary)
+                        .font(.system(size: 13, weight: .semibold))
+                        .foregroundStyle(WidgetPaperTheme.inkSecondary(isDark: isDark))
                 }
 
                 if model.showWorkdays(for: topEvent), days > 0 {
@@ -627,13 +768,13 @@ struct SmallWidgetView: View {
             // 底部：事件标题 + 副标题 + 进度条
             VStack(alignment: .leading, spacing: 3) {
                 Text(topEvent.title)
-                    .font(.system(size: 13.5, weight: .bold))
-                    .foregroundStyle(.primary)
+                    .font(WidgetPaperTheme.serifTitle(14, weight: .semibold))
+                    .foregroundStyle(WidgetPaperTheme.inkPrimary(isDark: isDark))
                     .lineLimit(1)
 
                 Text(model.subtitleText(for: topEvent))
                     .font(.system(size: 9.5, weight: .medium))
-                    .foregroundStyle(.secondary)
+                    .foregroundStyle(WidgetPaperTheme.inkSecondary(isDark: isDark))
                     .lineLimit(1)
 
                 if model.config.showProgress {
@@ -652,47 +793,55 @@ struct SmallWidgetView: View {
     private var smallTodoView: some View {
         let todos = model.todayTodos
         let doneCount = todos.filter { $0.isCompleted }.count
+        let accent = WidgetPaperTheme.accent(isDark: isDark)
 
         return VStack(alignment: .leading, spacing: 7) {
             Link(destination: URL(string: "countdown://todo")!) {
                 HStack(spacing: 5) {
                     Image(systemName: "checklist")
                         .font(.system(size: 11, weight: .bold))
-                        .foregroundStyle(Color(widgetHex: "#2563EB"))
+                        .foregroundStyle(accent)
                         .widgetAccentable()
                     Text("今日待办")
-                        .font(.system(size: 11.5, weight: .bold))
-                        .foregroundStyle(.primary)
+                        .font(WidgetPaperTheme.serifTitle(12.5, weight: .semibold))
+                        .foregroundStyle(WidgetPaperTheme.inkPrimary(isDark: isDark))
                     Spacer()
                     Text("\(doneCount)/\(todos.count)")
                         .font(.system(size: 10, weight: .bold, design: .monospaced))
-                        .foregroundStyle(.secondary)
+                        .foregroundStyle(WidgetPaperTheme.inkSecondary(isDark: isDark))
                 }
             }
             .buttonStyle(.plain)
 
-            Divider().opacity(0.4)
+            Rectangle()
+                .fill(WidgetPaperTheme.hairline(isDark: isDark))
+                .frame(height: 1)
 
             if todos.isEmpty {
                 Spacer()
-                Text("今日无待办 🎉")
-                    .font(.system(size: 12, weight: .medium))
-                    .foregroundStyle(.secondary)
-                    .frame(maxWidth: .infinity, alignment: .center)
+                VStack(spacing: 4) {
+                    Image(systemName: "checkmark.circle")
+                        .font(.system(size: 16, weight: .light))
+                        .foregroundStyle(WidgetPaperTheme.sageGreen)
+                    Text("今日无待办")
+                        .font(.system(size: 12, weight: .medium))
+                        .foregroundStyle(WidgetPaperTheme.inkSecondary(isDark: isDark))
+                }
+                .frame(maxWidth: .infinity, alignment: .center)
                 Spacer()
             } else {
                 VStack(alignment: .leading, spacing: 6) {
                     ForEach(todos.prefix(3)) { todo in
-                        Button(intent: ToggleTodoIntent(todoId: todo.id)) {
+                        Button(intent: ToggleTodoIntent(todoId: todo.id, isCompleted: !todo.isCompleted)) {
                             HStack(spacing: 6) {
                                 Image(systemName: todo.isCompleted ? "checkmark.circle.fill" : "circle")
                                     .font(.system(size: 12.5, weight: .semibold))
-                                    .foregroundStyle(todo.isCompleted ? Color(widgetHex: "#10B981") : Color(widgetHex: todo.priorityColorHex))
+                                    .foregroundStyle(todo.isCompleted ? WidgetPaperTheme.sageGreen : Color(widgetHex: todo.priorityColorHex))
                                     .widgetAccentable()
                                 Text(todo.title)
                                     .font(.system(size: 11, weight: .medium))
                                     .strikethrough(todo.isCompleted)
-                                    .foregroundStyle(todo.isCompleted ? .secondary : .primary)
+                                    .foregroundStyle(todo.isCompleted ? WidgetPaperTheme.inkMuted(isDark: isDark) : WidgetPaperTheme.inkPrimary(isDark: isDark))
                                     .lineLimit(1)
                                 Spacer(minLength: 0)
                             }
@@ -708,21 +857,24 @@ struct SmallWidgetView: View {
     }
 
     private var smallEmptyDateView: some View {
-        VStack(alignment: .leading, spacing: 8) {
+        let accent = WidgetPaperTheme.accent(isDark: isDark)
+        return VStack(alignment: .leading, spacing: 8) {
             HStack {
                 Image(systemName: "calendar")
                     .font(.system(size: 12, weight: .bold))
-                    .foregroundStyle(Color(widgetHex: "#2563EB"))
+                    .foregroundStyle(accent)
                 Text("倒数日历")
-                    .font(.system(size: 11.5, weight: .bold))
+                    .font(WidgetPaperTheme.serifTitle(12.5, weight: .semibold))
+                    .foregroundStyle(WidgetPaperTheme.inkPrimary(isDark: isDark))
                 Spacer()
             }
             Spacer()
             Text(model.liveDateString)
-                .font(.system(size: 14, weight: .bold))
+                .font(WidgetPaperTheme.serifTitle(15, weight: .semibold))
+                .foregroundStyle(WidgetPaperTheme.inkPrimary(isDark: isDark))
             Text(model.liveLunarString)
                 .font(.system(size: 11))
-                .foregroundStyle(.secondary)
+                .foregroundStyle(WidgetPaperTheme.inkSecondary(isDark: isDark))
             Spacer()
         }
         .padding(14)
@@ -732,30 +884,36 @@ struct SmallWidgetView: View {
 
 // MARK: - 中号桌面组件 (systemMedium: 2x1 双列仪表盘 / 交互待办看板)
 struct MediumWidgetView: View {
+    @Environment(\.colorScheme) private var colorScheme
     let model: WidgetResolvedData
 
+    private var isDark: Bool { colorScheme == .dark }
+
     var body: some View {
+        let accent = WidgetPaperTheme.accent(isDark: isDark)
         VStack(spacing: 8) {
             // 顶栏：应用标识 + 实时演算的公农历与节气
             HStack(spacing: 6) {
                 Image(systemName: "hourglass.bottomhalf.filled")
                     .font(.system(size: 11, weight: .bold))
-                    .foregroundStyle(Color(widgetHex: "#2563EB"))
+                    .foregroundStyle(accent)
                     .widgetAccentable()
 
                 Text("倒数日历")
-                    .font(.system(size: 11.5, weight: .bold))
-                    .foregroundStyle(.primary)
+                    .font(WidgetPaperTheme.serifTitle(12.5, weight: .semibold))
+                    .foregroundStyle(WidgetPaperTheme.inkPrimary(isDark: isDark))
 
                 Spacer()
 
                 Text("\(model.liveDateString) · \(model.liveLunarString)")
                     .font(.system(size: 10, weight: .medium))
-                    .foregroundStyle(.secondary)
+                    .foregroundStyle(WidgetPaperTheme.inkSecondary(isDark: isDark))
                     .lineLimit(1)
             }
 
-            Divider().opacity(0.45)
+            Rectangle()
+                .fill(WidgetPaperTheme.hairline(isDark: isDark))
+                .frame(height: 1)
 
             if model.config.displayMode == .todo {
                 mediumTodoBody
@@ -782,9 +940,9 @@ struct MediumWidgetView: View {
                             Text(topEvent.categoryName)
                                 .font(.system(size: 9.5, weight: .bold))
                                 .foregroundStyle(themeColor)
-                                .padding(.horizontal, 5)
-                                .padding(.vertical, 1)
-                                .background(Capsule().fill(themeColor.opacity(0.18)))
+                                .padding(.horizontal, 5.5)
+                                .padding(.vertical, 1.5)
+                                .background(Capsule().fill(themeColor.opacity(0.14)))
 
                             if topEvent.isPinned {
                                 Image(systemName: "pin.fill")
@@ -795,44 +953,48 @@ struct MediumWidgetView: View {
                         }
 
                         Text(topEvent.title)
-                            .font(.system(size: 13.5, weight: .bold))
-                            .foregroundStyle(.primary)
+                            .font(WidgetPaperTheme.serifTitle(14, weight: .semibold))
+                            .foregroundStyle(WidgetPaperTheme.inkPrimary(isDark: isDark))
                             .lineLimit(1)
 
                         Spacer(minLength: 0)
 
                         if hero.isToday {
-                            Text("今天 🎉")
-                                .font(.system(size: 24, weight: .black, design: .rounded))
-                                .foregroundStyle(themeColor)
-                                .widgetAccentable()
+                            HStack(spacing: 4) {
+                                Image(systemName: "sparkles")
+                                    .font(.system(size: 14, weight: .semibold))
+                                Text("今天")
+                                    .font(WidgetPaperTheme.serifTitle(24, weight: .bold))
+                            }
+                            .foregroundStyle(themeColor)
+                            .widgetAccentable()
                         } else {
                             HStack(alignment: .firstTextBaseline, spacing: 2.5) {
                                 if isAnniversary {
                                     Text(topEvent.includesToday ? "第" : "已")
-                                        .font(.system(size: 11, weight: .bold))
-                                        .foregroundStyle(.secondary)
+                                        .font(.system(size: 11, weight: .semibold))
+                                        .foregroundStyle(WidgetPaperTheme.inkSecondary(isDark: isDark))
                                 }
                                 Text(hero.main)
-                                    .font(.system(size: 28, weight: .black, design: .rounded))
+                                    .font(WidgetPaperTheme.serifNumber(29, weight: .bold))
                                     .foregroundStyle(themeColor)
                                     .minimumScaleFactor(0.75)
                                     .lineLimit(1)
                                     .widgetAccentable()
                                 Text(isAnniversary ? "天" : hero.unit)
-                                    .font(.system(size: 11.5, weight: .bold))
-                                    .foregroundStyle(.secondary)
+                                    .font(.system(size: 11.5, weight: .semibold))
+                                    .foregroundStyle(WidgetPaperTheme.inkSecondary(isDark: isDark))
                             }
                         }
 
                         if model.showWorkdays(for: topEvent), days > 0 {
                             Text("\(workdays) 个工作日")
                                 .font(.system(size: 9, weight: .medium))
-                                .foregroundStyle(.secondary)
+                                .foregroundStyle(WidgetPaperTheme.inkSecondary(isDark: isDark))
                         } else {
                             Text(model.subtitleText(for: topEvent))
                                 .font(.system(size: 9, weight: .medium))
-                                .foregroundStyle(.secondary)
+                                .foregroundStyle(WidgetPaperTheme.inkSecondary(isDark: isDark))
                                 .lineLimit(1)
                         }
 
@@ -845,10 +1007,14 @@ struct MediumWidgetView: View {
                         }
                     }
                     .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .leading)
-                    .padding(9)
+                    .padding(10)
                     .background(
-                        RoundedRectangle(cornerRadius: 11, style: .continuous)
-                            .fill(themeColor.opacity(0.08))
+                        RoundedRectangle(cornerRadius: 12, style: .continuous)
+                            .fill(WidgetPaperTheme.surface(isDark: isDark))
+                    )
+                    .overlay(
+                        RoundedRectangle(cornerRadius: 12, style: .continuous)
+                            .strokeBorder(WidgetPaperTheme.hairline(isDark: isDark), lineWidth: 1)
                     )
                 }
                 .buttonStyle(.plain)
@@ -869,15 +1035,15 @@ struct MediumWidgetView: View {
 
                                 Text(evt.title)
                                     .font(.system(size: 11, weight: .semibold))
-                                    .foregroundStyle(.primary)
+                                    .foregroundStyle(WidgetPaperTheme.inkPrimary(isDark: isDark))
                                     .lineLimit(1)
 
                                 Spacer(minLength: 4)
 
                                 Text(model.shortTag(for: evt))
-                                    .font(.system(size: 9.5, weight: .bold, design: .rounded))
+                                    .font(WidgetPaperTheme.serifNumber(10, weight: .bold))
                                     .foregroundStyle(evtColor)
-                                    .padding(.horizontal, 5.5)
+                                    .padding(.horizontal, 6)
                                     .padding(.vertical, 1.5)
                                     .background(Capsule().fill(evtColor.opacity(0.12)))
                             }
@@ -894,10 +1060,10 @@ struct MediumWidgetView: View {
                     Spacer()
                     Image(systemName: "checkmark.circle")
                         .font(.system(size: 16))
-                        .foregroundStyle(.secondary)
+                        .foregroundStyle(WidgetPaperTheme.inkMuted(isDark: isDark))
                     Text("无更多即将来临事件")
                         .font(.system(size: 10))
-                        .foregroundStyle(.secondary)
+                        .foregroundStyle(WidgetPaperTheme.inkSecondary(isDark: isDark))
                     Spacer()
                 }
                 .frame(maxWidth: .infinity)
@@ -909,6 +1075,7 @@ struct MediumWidgetView: View {
         let todos = model.todayTodos
         let done = todos.filter { $0.isCompleted }.count
         let ratio = todos.isEmpty ? 1.0 : Double(done) / Double(todos.count)
+        let accent = WidgetPaperTheme.accent(isDark: isDark)
 
         return HStack(spacing: 12) {
             // 左侧：完成率环
@@ -916,28 +1083,32 @@ struct MediumWidgetView: View {
                 VStack(spacing: 6) {
                     ZStack {
                         Circle()
-                            .stroke(Color(widgetHex: "#2563EB").opacity(0.14), lineWidth: 6)
+                            .stroke(WidgetPaperTheme.pillInactive(isDark: isDark), lineWidth: 5.5)
                             .frame(width: 52, height: 52)
                         Circle()
                             .trim(from: 0, to: ratio)
                             .rotation(.degrees(-90))
-                            .stroke(Color(widgetHex: "#2563EB"), style: StrokeStyle(lineWidth: 6, lineCap: .round))
+                            .stroke(accent, style: StrokeStyle(lineWidth: 5.5, lineCap: .round))
                             .frame(width: 52, height: 52)
                             .widgetAccentable()
                         Text("\(done)/\(todos.count)")
-                            .font(.system(size: 12, weight: .bold, design: .rounded))
-                            .foregroundStyle(.primary)
+                            .font(WidgetPaperTheme.serifNumber(13, weight: .bold))
+                            .foregroundStyle(WidgetPaperTheme.inkPrimary(isDark: isDark))
                     }
 
                     Text("今日待办")
                         .font(.system(size: 10.5, weight: .bold))
-                        .foregroundStyle(.secondary)
+                        .foregroundStyle(WidgetPaperTheme.inkSecondary(isDark: isDark))
                 }
                 .frame(width: 92)
                 .frame(maxHeight: .infinity)
                 .background(
-                    RoundedRectangle(cornerRadius: 11, style: .continuous)
-                        .fill(Color(widgetHex: "#2563EB").opacity(0.07))
+                    RoundedRectangle(cornerRadius: 12, style: .continuous)
+                        .fill(WidgetPaperTheme.surface(isDark: isDark))
+                )
+                .overlay(
+                    RoundedRectangle(cornerRadius: 12, style: .continuous)
+                        .strokeBorder(WidgetPaperTheme.hairline(isDark: isDark), lineWidth: 1)
                 )
             }
             .buttonStyle(.plain)
@@ -946,25 +1117,28 @@ struct MediumWidgetView: View {
             if todos.isEmpty {
                 VStack(spacing: 4) {
                     Spacer()
-                    Text("今日待办已全部清空 🎉")
+                    Image(systemName: "checkmark.circle")
+                        .font(.system(size: 18, weight: .light))
+                        .foregroundStyle(WidgetPaperTheme.sageGreen)
+                    Text("今日待办已全部清空")
                         .font(.system(size: 12, weight: .semibold))
-                        .foregroundStyle(.secondary)
+                        .foregroundStyle(WidgetPaperTheme.inkSecondary(isDark: isDark))
                     Spacer()
                 }
                 .frame(maxWidth: .infinity)
             } else {
                 VStack(alignment: .leading, spacing: 6) {
                     ForEach(todos.prefix(4)) { todo in
-                        Button(intent: ToggleTodoIntent(todoId: todo.id)) {
+                        Button(intent: ToggleTodoIntent(todoId: todo.id, isCompleted: !todo.isCompleted)) {
                             HStack(spacing: 7) {
                                 Image(systemName: todo.isCompleted ? "checkmark.circle.fill" : "circle")
                                     .font(.system(size: 13, weight: .semibold))
-                                    .foregroundStyle(todo.isCompleted ? Color(widgetHex: "#10B981") : Color(widgetHex: todo.priorityColorHex))
+                                    .foregroundStyle(todo.isCompleted ? WidgetPaperTheme.sageGreen : Color(widgetHex: todo.priorityColorHex))
                                     .widgetAccentable()
                                 Text(todo.title)
                                     .font(.system(size: 11.5, weight: .medium))
                                     .strikethrough(todo.isCompleted)
-                                    .foregroundStyle(todo.isCompleted ? .secondary : .primary)
+                                    .foregroundStyle(todo.isCompleted ? WidgetPaperTheme.inkMuted(isDark: isDark) : WidgetPaperTheme.inkPrimary(isDark: isDark))
                                     .lineLimit(1)
                                 Spacer(minLength: 0)
                             }
@@ -983,45 +1157,53 @@ struct MediumWidgetView: View {
 
 // MARK: - 大号桌面组件 (systemLarge: 2x2 迷你月历 + 倒数日 + 可勾选待办全景)
 struct LargeWidgetView: View {
+    @Environment(\.colorScheme) private var colorScheme
     let model: WidgetResolvedData
     private let weekdays = ["一", "二", "三", "四", "五", "六", "日"]
 
+    private var isDark: Bool { colorScheme == .dark }
+
     var body: some View {
+        let accent = WidgetPaperTheme.accent(isDark: isDark)
         VStack(spacing: 9) {
             // 1. 顶栏：年月 + 今日农历/节气 + 年度进度
             HStack(spacing: 8) {
                 HStack(spacing: 5) {
                     Image(systemName: "hourglass.bottomhalf.filled")
                         .font(.system(size: 11.5, weight: .bold))
-                        .foregroundStyle(Color(widgetHex: "#2563EB"))
+                        .foregroundStyle(accent)
                         .widgetAccentable()
                     Text(WidgetCalendarMath.monthYearFormatter.string(from: model.entryDate))
-                        .font(.system(size: 13.5, weight: .bold, design: .rounded))
-                        .foregroundStyle(.primary)
+                        .font(WidgetPaperTheme.serifTitle(14.5, weight: .semibold))
+                        .foregroundStyle(WidgetPaperTheme.inkPrimary(isDark: isDark))
                 }
 
                 Text(model.liveLunarString)
                     .font(.system(size: 10, weight: .semibold))
-                    .foregroundStyle(Color(widgetHex: "#2563EB"))
-                    .padding(.horizontal, 6.5)
+                    .foregroundStyle(accent)
+                    .padding(.horizontal, 7)
                     .padding(.vertical, 2)
-                    .background(Capsule().fill(Color(widgetHex: "#2563EB").opacity(0.11)))
+                    .background(Capsule().fill(WidgetPaperTheme.accentSoft(isDark: isDark)))
 
                 Spacer()
 
                 Text("本年 \(Int(yearProgress(at: model.entryDate) * 100))%")
                     .font(.system(size: 10, weight: .bold, design: .monospaced))
-                    .foregroundStyle(.secondary)
+                    .foregroundStyle(WidgetPaperTheme.inkSecondary(isDark: isDark))
             }
 
-            Divider().opacity(0.45)
+            Rectangle()
+                .fill(WidgetPaperTheme.hairline(isDark: isDark))
+                .frame(height: 1)
 
             // 2. 主体双栏：左迷你月历 (56%) + 右侧倒数日与待办 (44%)
             HStack(alignment: .top, spacing: 12) {
                 miniCalendarPane
                     .frame(maxWidth: .infinity, maxHeight: .infinity)
 
-                Divider().opacity(0.4)
+                Rectangle()
+                    .fill(WidgetPaperTheme.hairline(isDark: isDark))
+                    .frame(width: 1)
 
                 rightDashboardPane
                     .frame(width: 142)
@@ -1036,6 +1218,7 @@ struct LargeWidgetView: View {
         let gridDays = buildMonthDays(around: model.entryDate)
         let eventDateColors = mapEventColorsByDay(around: model.entryDate)
         let todoDays = mapTodoDays()
+        let accent = WidgetPaperTheme.accent(isDark: isDark)
 
         return VStack(spacing: 4) {
             // 星期表头
@@ -1043,7 +1226,7 @@ struct LargeWidgetView: View {
                 ForEach(weekdays.indices, id: \.self) { idx in
                     Text(weekdays[idx])
                         .font(.system(size: 9.5, weight: .bold))
-                        .foregroundStyle(idx >= 5 ? Color(widgetHex: "#2563EB").opacity(0.85) : .secondary)
+                        .foregroundStyle(idx >= 5 ? accent.opacity(0.85) : WidgetPaperTheme.inkSecondary(isDark: isDark))
                         .frame(maxWidth: .infinity)
                 }
             }
@@ -1057,7 +1240,8 @@ struct LargeWidgetView: View {
                         MiniDayCellView(
                             cell: cell,
                             dotHex: eventDateColors[cell.dateKey],
-                            hasTodo: todoDays.contains(cell.dateKey)
+                            hasTodo: todoDays.contains(cell.dateKey),
+                            isDark: isDark
                         )
                     }
                 }
@@ -1070,28 +1254,30 @@ struct LargeWidgetView: View {
         let cell: MiniDayCell
         let dotHex: String?
         let hasTodo: Bool
+        let isDark: Bool
 
         var body: some View {
+            let accent = WidgetPaperTheme.accent(isDark: isDark)
             let dayColor: Color = cell.isToday
-                ? Color(widgetHex: "#007AFF")
-                : (cell.isCurrentMonth ? .primary : .secondary.opacity(0.42))
-            let subColor: Color = cell.isCurrentMonth ? .secondary.opacity(0.85) : .secondary.opacity(0.35)
+                ? accent
+                : (cell.isCurrentMonth ? WidgetPaperTheme.inkPrimary(isDark: isDark) : WidgetPaperTheme.inkMuted(isDark: isDark).opacity(0.42))
+            let subColor: Color = cell.isCurrentMonth ? WidgetPaperTheme.inkSecondary(isDark: isDark).opacity(0.9) : WidgetPaperTheme.inkMuted(isDark: isDark).opacity(0.35)
             let bgColor: Color = cell.isToday
-                ? Color(widgetHex: "#007AFF").opacity(0.14)
-                : (cell.isWeekend ? Color.primary.opacity(0.03) : Color.clear)
-            let borderColor: Color = cell.isToday ? Color(widgetHex: "#007AFF").opacity(0.55) : Color.clear
+                ? WidgetPaperTheme.accentSoft(isDark: isDark)
+                : (cell.isWeekend ? WidgetPaperTheme.pillInactive(isDark: isDark).opacity(isDark ? 0.35 : 0.45) : Color.clear)
+            let borderColor: Color = cell.isToday ? accent.opacity(0.5) : Color.clear
 
             Link(destination: URL(string: "countdown://date/\(cell.dateKey)")!) {
                 VStack(spacing: 1) {
                     Text("\(cell.day)")
-                        .font(.system(size: 11, weight: cell.isToday ? .black : .semibold, design: .rounded))
+                        .font(WidgetPaperTheme.serifNumber(11.5, weight: cell.isToday ? .bold : .medium))
                         .foregroundStyle(dayColor)
                         .widgetAccentable(cell.isToday)
 
                     if let term = cell.solarTerm {
                         Text(term)
                             .font(.system(size: 7.5, weight: .bold))
-                            .foregroundStyle(Color(widgetHex: "#007AFF"))
+                            .foregroundStyle(accent)
                             .lineLimit(1)
                     } else {
                         Text(cell.lunar)
@@ -1109,7 +1295,7 @@ struct LargeWidgetView: View {
                         }
                         if hasTodo {
                             Circle()
-                                .fill(Color(widgetHex: "#10B981"))
+                                .fill(WidgetPaperTheme.sageGreen)
                                 .frame(width: 3.5, height: 3.5)
                         }
                     }
@@ -1141,30 +1327,34 @@ struct LargeWidgetView: View {
                                 .font(.system(size: 9.5, weight: .bold))
                                 .foregroundStyle(themeColor)
                             Text(topEvent.title)
-                                .font(.system(size: 11.5, weight: .bold))
-                                .foregroundStyle(.primary)
+                                .font(WidgetPaperTheme.serifTitle(12, weight: .semibold))
+                                .foregroundStyle(WidgetPaperTheme.inkPrimary(isDark: isDark))
                                 .lineLimit(1)
                         }
 
                         if hero.isToday {
-                            Text("就是今天 🎉")
-                                .font(.system(size: 18, weight: .black, design: .rounded))
-                                .foregroundStyle(themeColor)
-                                .widgetAccentable()
+                            HStack(spacing: 4) {
+                                Image(systemName: "sparkles")
+                                    .font(.system(size: 13, weight: .semibold))
+                                Text("就是今天")
+                                    .font(WidgetPaperTheme.serifTitle(18, weight: .bold))
+                            }
+                            .foregroundStyle(themeColor)
+                            .widgetAccentable()
                         } else {
                             HStack(alignment: .firstTextBaseline, spacing: 2) {
                                 if isAnniversary {
                                     Text(topEvent.includesToday ? "第" : "已")
-                                        .font(.system(size: 10, weight: .bold))
-                                        .foregroundStyle(.secondary)
+                                        .font(.system(size: 10, weight: .semibold))
+                                        .foregroundStyle(WidgetPaperTheme.inkSecondary(isDark: isDark))
                                 }
                                 Text(hero.main)
-                                    .font(.system(size: 24, weight: .black, design: .rounded))
+                                    .font(WidgetPaperTheme.serifNumber(25, weight: .bold))
                                     .foregroundStyle(themeColor)
                                     .widgetAccentable()
                                 Text(isAnniversary ? "天" : hero.unit)
-                                    .font(.system(size: 10, weight: .bold))
-                                    .foregroundStyle(.secondary)
+                                    .font(.system(size: 10, weight: .semibold))
+                                    .foregroundStyle(WidgetPaperTheme.inkSecondary(isDark: isDark))
                             }
                         }
 
@@ -1176,11 +1366,15 @@ struct LargeWidgetView: View {
                             .padding(.top, 1)
                         }
                     }
-                    .padding(8)
+                    .padding(9)
                     .frame(maxWidth: .infinity, alignment: .leading)
                     .background(
-                        RoundedRectangle(cornerRadius: 10, style: .continuous)
-                            .fill(themeColor.opacity(0.09))
+                        RoundedRectangle(cornerRadius: 11, style: .continuous)
+                            .fill(WidgetPaperTheme.surface(isDark: isDark))
+                    )
+                    .overlay(
+                        RoundedRectangle(cornerRadius: 11, style: .continuous)
+                            .strokeBorder(WidgetPaperTheme.hairline(isDark: isDark), lineWidth: 1)
                     )
                 }
                 .buttonStyle(.plain)
@@ -1197,11 +1391,11 @@ struct LargeWidgetView: View {
                             .widgetAccentable()
                         Text(evt.title)
                             .font(.system(size: 10.5, weight: .semibold))
-                            .foregroundStyle(.primary)
+                            .foregroundStyle(WidgetPaperTheme.inkPrimary(isDark: isDark))
                             .lineLimit(1)
                         Spacer(minLength: 2)
                         Text(model.shortTag(for: evt))
-                            .font(.system(size: 9.5, weight: .bold, design: .rounded))
+                            .font(WidgetPaperTheme.serifNumber(10, weight: .bold))
                             .foregroundStyle(evtColor)
                     }
                     .contentShape(Rectangle())
@@ -1209,39 +1403,46 @@ struct LargeWidgetView: View {
                 .buttonStyle(.plain)
             }
 
-            Divider().opacity(0.4)
+            Rectangle()
+                .fill(WidgetPaperTheme.hairline(isDark: isDark))
+                .frame(height: 1)
 
             // 底部今日待办交互区
             Link(destination: URL(string: "countdown://todo")!) {
                 HStack {
                     Text("今日待办")
                         .font(.system(size: 10, weight: .bold))
-                        .foregroundStyle(.secondary)
+                        .foregroundStyle(WidgetPaperTheme.inkSecondary(isDark: isDark))
                     Spacer()
                     Text("\(done)/\(todos.count)")
                         .font(.system(size: 9.5, weight: .bold, design: .monospaced))
-                        .foregroundStyle(.secondary)
+                        .foregroundStyle(WidgetPaperTheme.inkSecondary(isDark: isDark))
                 }
             }
             .buttonStyle(.plain)
 
             if todos.isEmpty {
-                Text("暂无待办 🎉")
-                    .font(.system(size: 10))
-                    .foregroundStyle(.tertiary)
+                HStack(spacing: 4) {
+                    Image(systemName: "checkmark.circle")
+                        .font(.system(size: 10.5))
+                        .foregroundStyle(WidgetPaperTheme.sageGreen)
+                    Text("暂无待办")
+                        .font(.system(size: 10))
+                        .foregroundStyle(WidgetPaperTheme.inkMuted(isDark: isDark))
+                }
             } else {
                 VStack(alignment: .leading, spacing: 5) {
                     ForEach(todos.prefix(3)) { todo in
-                        Button(intent: ToggleTodoIntent(todoId: todo.id)) {
+                        Button(intent: ToggleTodoIntent(todoId: todo.id, isCompleted: !todo.isCompleted)) {
                             HStack(spacing: 5) {
                                 Image(systemName: todo.isCompleted ? "checkmark.circle.fill" : "circle")
                                     .font(.system(size: 11, weight: .semibold))
-                                    .foregroundStyle(todo.isCompleted ? Color(widgetHex: "#10B981") : Color(widgetHex: todo.priorityColorHex))
+                                    .foregroundStyle(todo.isCompleted ? WidgetPaperTheme.sageGreen : Color(widgetHex: todo.priorityColorHex))
                                     .widgetAccentable()
                                 Text(todo.title)
                                     .font(.system(size: 10.5))
                                     .strikethrough(todo.isCompleted)
-                                    .foregroundStyle(todo.isCompleted ? .secondary : .primary)
+                                    .foregroundStyle(todo.isCompleted ? WidgetPaperTheme.inkMuted(isDark: isDark) : WidgetPaperTheme.inkPrimary(isDark: isDark))
                                     .lineLimit(1)
                                 Spacer(minLength: 0)
                             }
@@ -1314,7 +1515,9 @@ struct LargeWidgetView: View {
     private func mapTodoDays() -> Set<String> {
         var keys = Set<String>()
         for todo in model.payload.todos where !todo.isCompleted {
-            keys.insert(WidgetCalendarMath.shortDateKey(for: todo.scheduledDate))
+            if let dueDate = todo.dueDate {
+                keys.insert(WidgetCalendarMath.shortDateKey(for: dueDate))
+            }
         }
         return keys
     }

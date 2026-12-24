@@ -9,6 +9,8 @@ struct CalendarContainerOption: Identifiable, Hashable {
     let title: String
     let sourceTitle: String
     let isICloud: Bool
+    var colorHex: String = "#3D6373"
+    var allowsModifications: Bool = true
 }
 
 // MARK: - 苹果日历与提醒事项同步服务 (EventKit 双向网关)
@@ -26,12 +28,44 @@ final class SystemEventService: ObservableObject {
         var showExternalCalendarDots: Bool
         var targetCalendarId: String?
         var targetReminderListId: String?
+        var hiddenScheduleCalendarIds: [String]
+        var defaultScheduleCalendarId: String?
+
+        init(
+            syncCountdownsToCalendar: Bool,
+            syncTodosToReminders: Bool,
+            showExternalCalendarDots: Bool,
+            targetCalendarId: String?,
+            targetReminderListId: String?,
+            hiddenScheduleCalendarIds: [String] = [],
+            defaultScheduleCalendarId: String? = nil
+        ) {
+            self.syncCountdownsToCalendar = syncCountdownsToCalendar
+            self.syncTodosToReminders = syncTodosToReminders
+            self.showExternalCalendarDots = showExternalCalendarDots
+            self.targetCalendarId = targetCalendarId
+            self.targetReminderListId = targetReminderListId
+            self.hiddenScheduleCalendarIds = hiddenScheduleCalendarIds
+            self.defaultScheduleCalendarId = defaultScheduleCalendarId
+        }
+
+        init(from decoder: Decoder) throws {
+            let c = try decoder.container(keyedBy: CodingKeys.self)
+            self.syncCountdownsToCalendar = try c.decodeIfPresent(Bool.self, forKey: .syncCountdownsToCalendar) ?? false
+            self.syncTodosToReminders = try c.decodeIfPresent(Bool.self, forKey: .syncTodosToReminders) ?? false
+            self.showExternalCalendarDots = try c.decodeIfPresent(Bool.self, forKey: .showExternalCalendarDots) ?? false
+            self.targetCalendarId = try c.decodeIfPresent(String.self, forKey: .targetCalendarId)
+            self.targetReminderListId = try c.decodeIfPresent(String.self, forKey: .targetReminderListId)
+            self.hiddenScheduleCalendarIds = try c.decodeIfPresent([String].self, forKey: .hiddenScheduleCalendarIds) ?? []
+            self.defaultScheduleCalendarId = try c.decodeIfPresent(String.self, forKey: .defaultScheduleCalendarId)
+        }
     }
 
     // 权限与状态
     @Published var isCalendarAuthorized: Bool = false
     @Published var isRemindersAuthorized: Bool = false
     @Published var calendarEventsByDate: [String: [String]] = [:] // yyyy-MM-dd -> [Title]
+    @Published var scheduleEventsByDate: [String: [CalendarScheduleItem]] = [:] // yyyy-MM-dd -> [CalendarScheduleItem]
     @Published var lastSyncTime: Date? = nil
     @Published var lastSyncError: String? = nil
     @Published var isSyncing: Bool = false
@@ -49,6 +83,12 @@ final class SystemEventService: ObservableObject {
             savePrefs()
         }
     }
+    @Published var hiddenScheduleCalendarIds: Set<String> = [] {
+        didSet { savePrefs() }
+    }
+    @Published var defaultScheduleCalendarId: String? = nil {
+        didSet { savePrefs() }
+    }
 
     // 兼容 LeftCalendarPane 现有读取逻辑
     @Published var isCalendarSyncEnabled: Bool = false
@@ -60,6 +100,7 @@ final class SystemEventService: ObservableObject {
     @Published var targetReminderListId: String? = nil {
         didSet { savePrefs() }
     }
+    @Published var allEventCalendars: [CalendarContainerOption] = []
     @Published var availableCalendars: [CalendarContainerOption] = []
     @Published var availableReminderLists: [CalendarContainerOption] = []
 
@@ -71,6 +112,7 @@ final class SystemEventService: ObservableObject {
     private let selfEchoSuppressionWindow: TimeInterval = 2.0
     private var storeChangeObserver: NSObjectProtocol?
     private var externalDebounceTask: Task<Void, Never>?
+    private var lastScheduleReferenceDate: Date = Date()
 
     var isAuthorized: Bool { isCalendarAuthorized }
 
@@ -84,6 +126,9 @@ final class SystemEventService: ObservableObject {
         loadPrefs()
         checkAuthorization()
         refreshContainers()
+        if isCalendarAuthorized {
+            fetchSchedules(around: Date())
+        }
         observeEventStoreChanges()
     }
 
@@ -127,6 +172,7 @@ final class SystemEventService: ObservableObject {
             isCalendarSyncEnabled = granted && showExternalCalendarDots
             if granted {
                 refreshContainers()
+                fetchSchedules(around: lastScheduleReferenceDate)
                 await fetchEventsForCurrentMonth()
             }
             return granted
@@ -169,20 +215,35 @@ final class SystemEventService: ObservableObject {
     }
 
     // MARK: - 容器管理
+    private static func hexString(from cgColor: CGColor?) -> String {
+        guard let cgColor,
+              let nsColor = NSColor(cgColor: cgColor)?.usingColorSpace(.sRGB) else {
+            return "#3D6373"
+        }
+        let r = Int(round(nsColor.redComponent * 255))
+        let g = Int(round(nsColor.greenComponent * 255))
+        let b = Int(round(nsColor.blueComponent * 255))
+        return String(format: "#%02X%02X%02X", max(0, min(255, r)), max(0, min(255, g)), max(0, min(255, b)))
+    }
+
     func refreshContainers() {
         if isCalendarAuthorized {
-            availableCalendars = eventStore.calendars(for: .event)
-                .filter { $0.allowsContentModifications }
+            let mapped = eventStore.calendars(for: .event)
                 .map { cal in
                     CalendarContainerOption(
                         id: cal.calendarIdentifier,
                         title: cal.title,
                         sourceTitle: cal.source.title,
-                        isICloud: cal.source.sourceType == .calDAV && cal.source.title.localizedCaseInsensitiveContains("icloud")
+                        isICloud: cal.source.sourceType == .calDAV && cal.source.title.localizedCaseInsensitiveContains("icloud"),
+                        colorHex: Self.hexString(from: cal.cgColor),
+                        allowsModifications: cal.allowsContentModifications
                     )
                 }
                 .sorted { ($0.isICloud ? 0 : 1, $0.title) < ($1.isICloud ? 0 : 1, $1.title) }
+            allEventCalendars = mapped
+            availableCalendars = mapped.filter { $0.allowsModifications }
         } else {
+            allEventCalendars = []
             availableCalendars = []
         }
 
@@ -194,7 +255,9 @@ final class SystemEventService: ObservableObject {
                         id: cal.calendarIdentifier,
                         title: cal.title,
                         sourceTitle: cal.source.title,
-                        isICloud: cal.source.sourceType == .calDAV && cal.source.title.localizedCaseInsensitiveContains("icloud")
+                        isICloud: cal.source.sourceType == .calDAV && cal.source.title.localizedCaseInsensitiveContains("icloud"),
+                        colorHex: Self.hexString(from: cal.cgColor),
+                        allowsModifications: true
                     )
                 }
                 .sorted { ($0.isICloud ? 0 : 1, $0.title) < ($1.isICloud ? 0 : 1, $1.title) }
@@ -454,6 +517,263 @@ final class SystemEventService: ObservableObject {
         return calendarEventsByDate[key] ?? []
     }
 
+    // MARK: - 3. 日程 ↔ 系统日历（直接双向绑定）
+    func fetchSchedules(around referenceDate: Date? = nil) {
+        if let referenceDate {
+            lastScheduleReferenceDate = referenceDate
+        }
+        guard isCalendarAuthorized else {
+            scheduleEventsByDate = [:]
+            return
+        }
+
+        let cal = Calendar.current
+        guard let startOfMonth = cal.date(from: cal.dateComponents([.year, .month], from: lastScheduleReferenceDate)),
+              let actualStart = cal.date(byAdding: .day, value: -7, to: startOfMonth),
+              let endOfMonth = cal.date(byAdding: DateComponents(month: 1, day: 7), to: startOfMonth) else {
+            return
+        }
+
+        let todayStart = cal.startOfDay(for: Date())
+        let upcomingEnd = cal.date(byAdding: .day, value: 15, to: todayStart) ?? endOfMonth
+        let queryStart = min(actualStart, todayStart)
+        let queryEnd = max(endOfMonth, upcomingEnd)
+
+        let calendars = eventStore.calendars(for: .event).filter { ekCal in
+            if hiddenScheduleCalendarIds.contains(ekCal.calendarIdentifier) {
+                return false
+            }
+            if syncCountdownsToCalendar,
+               let targetId = targetCalendarId,
+               ekCal.calendarIdentifier == targetId,
+               defaultScheduleCalendarId != targetId {
+                return false
+            }
+            return true
+        }
+
+        guard !calendars.isEmpty else {
+            scheduleEventsByDate = [:]
+            return
+        }
+
+        let predicate = eventStore.predicateForEvents(withStart: queryStart, end: queryEnd, calendars: calendars)
+        let ekEvents = eventStore.events(matching: predicate)
+        let df = LunarCalendarHelper.shortDateFormatter
+        var map: [String: [CalendarScheduleItem]] = [:]
+
+        for ekEvent in ekEvents {
+            guard let evStart = ekEvent.startDate else { continue }
+            let evEnd = ekEvent.endDate ?? evStart
+            let item = makeScheduleItem(from: ekEvent)
+            let startDay = cal.startOfDay(for: evStart)
+            let effectiveEnd = evEnd > evStart
+                ? evEnd.addingTimeInterval(-1)
+                : evEnd
+            let endDay = cal.startOfDay(for: effectiveEnd)
+
+            var cursor = max(startDay, cal.startOfDay(for: queryStart))
+            let maxEndDay = min(endDay, cal.startOfDay(for: queryEnd))
+            while cursor <= maxEndDay {
+                let key = df.string(from: cursor)
+                map[key, default: []].append(item)
+                guard let nextDay = cal.date(byAdding: .day, value: 1, to: cursor) else { break }
+                cursor = nextDay
+            }
+        }
+
+        for (key, items) in map {
+            map[key] = items.sorted {
+                if $0.isAllDay != $1.isAllDay {
+                    return $0.isAllDay && !$1.isAllDay
+                }
+                if $0.startDate != $1.startDate {
+                    return $0.startDate < $1.startDate
+                }
+                return $0.title < $1.title
+            }
+        }
+
+        self.scheduleEventsByDate = map
+        self.lastSyncTime = Date()
+    }
+
+    func schedules(on date: Date) -> [CalendarScheduleItem] {
+        let key = LunarCalendarHelper.shortDateFormatter.string(from: date)
+        return scheduleEventsByDate[key] ?? []
+    }
+
+    func upcomingScheduleGroups(from referenceDate: Date = Date(), days: Int = 14) -> [(date: Date, items: [CalendarScheduleItem])] {
+        let cal = Calendar.current
+        let start = cal.startOfDay(for: referenceDate)
+        var groups: [(date: Date, items: [CalendarScheduleItem])] = []
+        for offset in 0..<days {
+            guard let day = cal.date(byAdding: .day, value: offset, to: start) else { continue }
+            let items = schedules(on: day)
+            if !items.isEmpty {
+                groups.append((date: day, items: items))
+            }
+        }
+        return groups
+    }
+
+    func scheduleDotColors(on date: Date) -> [String] {
+        let items = schedules(on: date)
+        var seen: Set<String> = []
+        var result: [String] = []
+        for item in items {
+            if seen.insert(item.calendarColorHex).inserted {
+                result.append(item.calendarColorHex)
+                if result.count == 2 { break }
+            }
+        }
+        return result
+    }
+
+    func preferredNewScheduleCalendarId() -> String {
+        if let defId = defaultScheduleCalendarId,
+           let cal = eventStore.calendar(withIdentifier: defId),
+           cal.allowsContentModifications {
+            return cal.calendarIdentifier
+        }
+        if let sysDef = eventStore.defaultCalendarForNewEvents,
+           sysDef.allowsContentModifications {
+            return sysDef.calendarIdentifier
+        }
+        return availableCalendars.first?.id ?? ""
+    }
+
+    func toggleScheduleCalendarVisibility(_ calendarId: String) {
+        if hiddenScheduleCalendarIds.contains(calendarId) {
+            hiddenScheduleCalendarIds.remove(calendarId)
+        } else {
+            hiddenScheduleCalendarIds.insert(calendarId)
+        }
+        fetchSchedules()
+    }
+
+    func createSchedule(draft: CalendarScheduleDraft) throws {
+        guard isCalendarAuthorized else {
+            throw NSError(domain: "CountDown.EventKit", code: 10, userInfo: [NSLocalizedDescriptionKey: "未获得系统日历访问权限"])
+        }
+        let targetCal = resolveWritableCalendar(identifier: draft.calendarIdentifier)
+            ?? eventStore.defaultCalendarForNewEvents
+        guard let targetCal, targetCal.allowsContentModifications else {
+            throw NSError(domain: "CountDown.EventKit", code: 11, userInfo: [NSLocalizedDescriptionKey: "未找到可写入的系统日历"])
+        }
+
+        let ekEvent = EKEvent(eventStore: eventStore)
+        draft.apply(to: ekEvent, calendar: targetCal)
+
+        defaultScheduleCalendarId = targetCal.calendarIdentifier
+        try eventStore.save(ekEvent, span: .thisEvent, commit: true)
+        lastLocalCommitAt = Date()
+        lastSyncTime = Date()
+        lastSyncError = nil
+        fetchSchedules()
+    }
+
+    func updateSchedule(item: CalendarScheduleItem, draft: CalendarScheduleDraft, span: EKSpan = .thisEvent) throws {
+        guard isCalendarAuthorized else {
+            throw NSError(domain: "CountDown.EventKit", code: 12, userInfo: [NSLocalizedDescriptionKey: "未获得系统日历访问权限"])
+        }
+        guard let ekEvent = findEKEvent(identifier: item.eventIdentifier, occurrenceStart: item.startDate) else {
+            throw NSError(domain: "CountDown.EventKit", code: 13, userInfo: [NSLocalizedDescriptionKey: "在系统日历中未找到该日程，可能已被其他设备删除"])
+        }
+        let targetCal = resolveWritableCalendar(identifier: draft.calendarIdentifier) ?? ekEvent.calendar
+        guard let targetCal, targetCal.allowsContentModifications else {
+            throw NSError(domain: "CountDown.EventKit", code: 14, userInfo: [NSLocalizedDescriptionKey: "目标系统日历不可修改"])
+        }
+
+        draft.apply(to: ekEvent, calendar: targetCal)
+        try eventStore.save(ekEvent, span: span, commit: true)
+        lastLocalCommitAt = Date()
+        lastSyncTime = Date()
+        lastSyncError = nil
+        fetchSchedules()
+    }
+
+    func deleteSchedule(item: CalendarScheduleItem, span: EKSpan = .thisEvent) throws {
+        guard isCalendarAuthorized else {
+            throw NSError(domain: "CountDown.EventKit", code: 15, userInfo: [NSLocalizedDescriptionKey: "未获得系统日历访问权限"])
+        }
+        guard let ekEvent = findEKEvent(identifier: item.eventIdentifier, occurrenceStart: item.startDate) else {
+            fetchSchedules()
+            return
+        }
+        try eventStore.remove(ekEvent, span: span, commit: true)
+        lastLocalCommitAt = Date()
+        lastSyncTime = Date()
+        lastSyncError = nil
+        fetchSchedules()
+    }
+
+    private func resolveWritableCalendar(identifier: String) -> EKCalendar? {
+        if !identifier.isEmpty,
+           let cal = eventStore.calendar(withIdentifier: identifier),
+           cal.allowsContentModifications {
+            return cal
+        }
+        return eventStore.defaultCalendarForNewEvents
+    }
+
+    private func findEKEvent(identifier: String, occurrenceStart: Date) -> EKEvent? {
+        let start = occurrenceStart.addingTimeInterval(-60)
+        let end = occurrenceStart.addingTimeInterval(60)
+        let pred = eventStore.predicateForEvents(withStart: start, end: end, calendars: nil)
+        if let matched = eventStore.events(matching: pred).first(where: { $0.eventIdentifier == identifier }) {
+            return matched
+        }
+        return eventStore.event(withIdentifier: identifier)
+    }
+
+    private func makeScheduleItem(from ekEvent: EKEvent) -> CalendarScheduleItem {
+        let recurrence: CalendarScheduleRecurrence
+        if let rule = ekEvent.recurrenceRules?.first {
+            switch rule.frequency {
+            case .daily: recurrence = .daily
+            case .weekly: recurrence = .weekly
+            case .monthly: recurrence = .monthly
+            case .yearly: recurrence = .yearly
+            @unknown default: recurrence = .none
+            }
+        } else {
+            recurrence = .none
+        }
+
+        let alarmOption: CalendarScheduleAlarmOption
+        if let firstAlarm = ekEvent.alarms?.first {
+            let offsetSeconds = Int(round(-firstAlarm.relativeOffset))
+            alarmOption = CalendarScheduleAlarmOption.allCases.first(where: {
+                $0 != .none && abs($0.rawValue - offsetSeconds) <= 60
+            }) ?? .none
+        } else {
+            alarmOption = .none
+        }
+
+        let identifier = ekEvent.eventIdentifier ?? UUID().uuidString
+        let evStart = ekEvent.startDate ?? Date()
+        let evEnd = ekEvent.endDate ?? evStart
+        let timestamp = Int(evStart.timeIntervalSince1970)
+        return CalendarScheduleItem(
+            id: "\(identifier)_\(timestamp)",
+            eventIdentifier: identifier,
+            calendarIdentifier: ekEvent.calendar.calendarIdentifier,
+            calendarTitle: ekEvent.calendar.title,
+            calendarColorHex: Self.hexString(from: ekEvent.calendar.cgColor),
+            isEditable: ekEvent.calendar.allowsContentModifications,
+            title: ekEvent.title ?? "未命名日程",
+            startDate: evStart,
+            endDate: evEnd,
+            isAllDay: ekEvent.isAllDay,
+            location: ekEvent.location ?? "",
+            notes: ekEvent.notes ?? "",
+            isRecurring: ekEvent.hasRecurrenceRules,
+            recurrence: recurrence,
+            alarmOption: alarmOption
+        )
+    }
+
     // MARK: - 内部辅助方法
     private func ensureTargetCalendar() throws -> EKCalendar {
         if let id = targetCalendarId,
@@ -626,7 +946,7 @@ final class SystemEventService: ObservableObject {
     }
 
     private func applyTodo(_ todo: TodoItem, to rem: EKReminder) {
-        let cal = Calendar.current
+        let cal = Calendar(identifier: .gregorian)
         rem.title = todo.title
         rem.notes = todo.notes.isEmpty ? nil : todo.notes
         rem.priority = TodoReminderReconciler.ekPriority(for: todo.priority)
@@ -634,7 +954,15 @@ final class SystemEventService: ObservableObject {
         rem.completionDate = todo.isCompleted ? (todo.completedAt ?? Date()) : nil
         rem.url = URL(string: "countdown://todo")
 
-        var comps = cal.dateComponents([.year, .month, .day], from: todo.scheduledDate)
+        guard let dueDate = todo.dueDate else {
+            if let previousDue = rem.dueDateComponents, previousDue.hour != nil,
+               let previousDate = cal.date(from: previousDue) {
+                rem.alarms = rem.alarms?.filter { $0.absoluteDate != previousDate }
+            }
+            rem.dueDateComponents = nil
+            return
+        }
+        var comps = cal.dateComponents([.year, .month, .day], from: dueDate)
         comps.calendar = cal
         if todo.hasSpecificTime {
             comps.hour = todo.reminderTimeHour
@@ -669,6 +997,8 @@ final class SystemEventService: ObservableObject {
                         return
                     }
                     await self.fetchEventsForCurrentMonth()
+                    self.refreshContainers()
+                    self.fetchSchedules()
                     self.onExternalStoreChanged?()
                 }
             }
@@ -685,6 +1015,8 @@ final class SystemEventService: ObservableObject {
         self.showExternalCalendarDots = prefs.showExternalCalendarDots
         self.targetCalendarId = prefs.targetCalendarId
         self.targetReminderListId = prefs.targetReminderListId
+        self.hiddenScheduleCalendarIds = Set(prefs.hiddenScheduleCalendarIds)
+        self.defaultScheduleCalendarId = prefs.defaultScheduleCalendarId
     }
 
     private func savePrefs() {
@@ -693,7 +1025,9 @@ final class SystemEventService: ObservableObject {
             syncTodosToReminders: syncTodosToReminders,
             showExternalCalendarDots: showExternalCalendarDots,
             targetCalendarId: targetCalendarId,
-            targetReminderListId: targetReminderListId
+            targetReminderListId: targetReminderListId,
+            hiddenScheduleCalendarIds: Array(hiddenScheduleCalendarIds),
+            defaultScheduleCalendarId: defaultScheduleCalendarId
         )
         if let data = try? JSONEncoder().encode(prefs) {
             try? data.write(to: prefsURL, options: .atomic)

@@ -3,12 +3,14 @@ import AppKit
 
 // MARK: - 视觉分享海报生成工坊（以海报为绝对主角的居中画廊展示）
 struct PosterStudioSheet: View {
+    @Environment(\.appTheme) private var theme
     let event: CountdownEvent
     let referenceDate: Date
+    var isDarkMode: Bool = false
     let onClose: () -> Void
 
     enum PosterTemplate: String, CaseIterable, Identifiable {
-        case auroraGlass = "极光毛玻璃"
+        case warmPaper = "暖纸书卷"
         case swissGrid = "瑞士网格"
         case darkMinimal = "暗夜极客"
         case tearOffCalendar = "日历撕页"
@@ -18,34 +20,37 @@ struct PosterStudioSheet: View {
 
         var indicatorColor: Color {
             switch self {
-            case .auroraGlass: return Color(hex: "#38BDF8")
-            case .swissGrid: return Color(hex: "#EF4444")
-            case .darkMinimal: return Color(hex: "#818CF8")
-            case .tearOffCalendar: return Color(hex: "#DC2626")
-            case .polaroid: return Color(hex: "#F59E0B")
+            case .warmPaper: return AppThemeTokens.Palette.terracotta
+            case .swissGrid: return AppThemeTokens.Palette.cinnabarRed
+            case .darkMinimal: return AppThemeTokens.Palette.slateOcean
+            case .tearOffCalendar: return AppThemeTokens.Palette.terracottaWarm
+            case .polaroid: return AppThemeTokens.Palette.ochreAmber
             }
         }
     }
 
-    @State private var selectedTemplate: PosterTemplate = .auroraGlass
+    @State private var selectedTemplate: PosterTemplate = .warmPaper
     @State private var customQuote: String = "每一个值得期待的日子，都让当下的努力更有意义。"
     @State private var copiedToast: Bool = false
+    @Namespace private var posterTemplateNamespace
 
     var body: some View {
-        VStack(spacing: 9) {
-            // 1. 顶部标题栏（轻量无干扰）
+        let accent = theme.accent
+        return VStack(spacing: 10) {
+            // 1. 顶部标题栏（书卷页眉风格）
             HStack(alignment: .center) {
                 HStack(spacing: 6) {
                     Image(systemName: "photo.artframe")
                         .font(.system(size: 13, weight: .bold))
-                        .foregroundStyle(Color(hex: "#2563EB"))
+                        .foregroundStyle(accent)
                     Text("分享海报")
-                        .font(.system(size: 13, weight: .bold))
+                        .font(theme.titleFont(size: 14, weight: .semibold))
+                        .foregroundStyle(theme.inkPrimary)
                     Text("·")
-                        .foregroundStyle(.secondary)
+                        .foregroundStyle(theme.inkSecondary)
                     Text(event.title)
                         .font(.system(size: 12, weight: .medium))
-                        .foregroundStyle(.secondary)
+                        .foregroundStyle(theme.inkSecondary)
                         .lineLimit(1)
                 }
 
@@ -54,129 +59,132 @@ struct PosterStudioSheet: View {
                 Button(action: onClose) {
                     Image(systemName: "xmark")
                         .font(.system(size: 10, weight: .bold))
-                        .foregroundStyle(.secondary)
+                        .foregroundStyle(theme.inkSecondary)
                         .frame(width: 22, height: 22)
                         .background(
-                            Circle().fill(Color.primary.opacity(0.06))
+                            Circle().fill(theme.pillInactive)
                         )
                 }
-                .buttonStyle(.plain)
+                .buttonStyle(.tactile)
                 .keyboardShortcut(.cancelAction)
             }
 
-            // 2. 风格切换胶囊栏（统一横排居中，全名展示无截断）
+            // 2. 风格切换胶囊栏（全圆角胶囊，激活陶土红底白字，未激活暖浅灰）
             HStack(spacing: 4) {
                 ForEach(PosterTemplate.allCases) { tpl in
+                    let isSel = selectedTemplate == tpl
                     Button(action: {
-                        withAnimation(.spring(response: 0.25, dampingFraction: 0.8)) {
+                        withAnimation(.spring(response: 0.28, dampingFraction: 0.78)) {
                             selectedTemplate = tpl
                         }
                     }) {
                         HStack(spacing: 4) {
                             Circle()
-                                .fill(tpl.indicatorColor)
-                                .frame(width: 6, height: 6)
+                                .fill(isSel ? theme.onAccent : tpl.indicatorColor)
+                                .frame(width: 5.5, height: 5.5)
                             Text(tpl.rawValue)
-                                .font(.system(size: 11, weight: selectedTemplate == tpl ? .bold : .medium))
+                                .font(.system(size: 11, weight: isSel ? .semibold : .medium))
                         }
-                        .padding(.horizontal, 9)
-                        .padding(.vertical, 4.5)
-                        .background(
-                            selectedTemplate == tpl
-                                ? Capsule().fill(Color(hex: "#2563EB"))
-                                : Capsule().fill(Color.primary.opacity(0.04))
-                        )
-                        .foregroundStyle(selectedTemplate == tpl ? Color.white : Color.primary.opacity(0.75))
+                        .padding(.horizontal, 9.5)
+                        .padding(.vertical, 5)
+                        .background {
+                            if isSel {
+                                Capsule()
+                                    .fill(accent)
+                                    .matchedGeometryEffect(id: "posterTemplatePill", in: posterTemplateNamespace)
+                            }
+                        }
+                        .foregroundStyle(isSel ? theme.onAccent : theme.inkSecondary)
                     }
-                    .buttonStyle(.plain)
+                    .buttonStyle(.tactile)
                 }
             }
             .padding(3)
             .background(
-                Capsule().fill(Color.primary.opacity(0.03))
+                Capsule().fill(theme.pillInactive)
             )
-            .overlay(
-                Capsule().strokeBorder(Color.primary.opacity(0.06), lineWidth: 0.8)
-            )
+            .capsuleBorder(theme.hairline, lineWidth: 0.8)
 
             // 3. 视觉绝对主角：海报居中展示画布
             posterCanvasView
                 .clipShape(RoundedRectangle(cornerRadius: 16, style: .continuous))
-                .shadow(color: .black.opacity(0.12), radius: 14, x: 0, y: 6)
+                .shadow(color: theme.shadowColor(isHovered: true), radius: 14, x: 0, y: 6)
                 .overlay(
                     RoundedRectangle(cornerRadius: 16, style: .continuous)
-                        .strokeBorder(Color.primary.opacity(0.08), lineWidth: 1)
+                        .strokeBorder(theme.hairline, lineWidth: 1)
                 )
 
-            // 4. 底部微型控制台（寄语修改 + 复制 / 导出操作）
-            HStack(spacing: 8) {
-                HStack(spacing: 4) {
+            // 4. 底部微型控制台（整宽寄语输入 + 右对齐复制 / 导出操作，防止窄宽硬切汉字）
+            VStack(spacing: 8) {
+                HStack(spacing: 5) {
                     Image(systemName: "quote.opening")
                         .font(.system(size: 10))
-                        .foregroundStyle(.secondary)
+                        .foregroundStyle(theme.inkSecondary)
                     TextField("输入海报金句寄语...", text: $customQuote)
                         .textFieldStyle(.plain)
                         .font(.system(size: 11))
                 }
                 .padding(.horizontal, 9)
-                .padding(.vertical, 5.5)
+                .padding(.vertical, 6)
                 .background(
-                    RoundedRectangle(cornerRadius: 7, style: .continuous)
-                        .fill(Color.primary.opacity(0.04))
+                    RoundedRectangle(cornerRadius: 9, style: .continuous)
+                        .fill(theme.surface())
                 )
                 .overlay(
-                    RoundedRectangle(cornerRadius: 7, style: .continuous)
-                        .strokeBorder(Color.primary.opacity(0.08), lineWidth: 0.8)
+                    RoundedRectangle(cornerRadius: 9, style: .continuous)
+                        .strokeBorder(theme.hairline, lineWidth: 0.8)
                 )
 
-                // 导出 PNG
-                Button(action: savePosterAsPNG) {
-                    HStack(spacing: 4) {
-                        Image(systemName: "arrow.down.to.line")
-                            .font(.system(size: 10.5))
-                        Text("导出 PNG")
-                            .font(.system(size: 11, weight: .medium))
-                    }
-                    .padding(.horizontal, 10)
-                    .padding(.vertical, 5.5)
-                    .background(
-                        RoundedRectangle(cornerRadius: 7, style: .continuous)
-                            .fill(Color.primary.opacity(0.06))
-                    )
-                    .overlay(
-                        RoundedRectangle(cornerRadius: 7, style: .continuous)
-                            .strokeBorder(Color.primary.opacity(0.08), lineWidth: 0.8)
-                    )
-                    .foregroundStyle(.primary)
-                }
-                .buttonStyle(.plain)
+                HStack(spacing: 8) {
+                    Spacer()
 
-                // 复制高清海报 (⌘C)
-                Button(action: copyPosterToPasteboard) {
-                    HStack(spacing: 4) {
-                        Image(systemName: copiedToast ? "checkmark" : "doc.on.doc.fill")
-                            .font(.system(size: 10.5))
-                        Text(copiedToast ? "已复制!" : "复制海报 (⌘C)")
-                            .font(.system(size: 11, weight: .semibold))
+                    Button(action: savePosterAsPNG) {
+                        HStack(spacing: 4) {
+                            Image(systemName: "arrow.down.to.line")
+                                .font(.system(size: 10.5))
+                            Text("导出 PNG")
+                                .font(.system(size: 11, weight: .medium))
+                        }
+                        .padding(.horizontal, 11)
+                        .padding(.vertical, 6)
+                        .background(
+                            Capsule()
+                                .fill(theme.pillInactive)
+                        )
+                        .foregroundStyle(theme.inkPrimary)
                     }
-                    .padding(.horizontal, 11)
-                    .padding(.vertical, 5.5)
-                    .background(
-                        RoundedRectangle(cornerRadius: 7, style: .continuous)
-                            .fill(copiedToast ? Color(hex: "#10B981") : Color(hex: "#2563EB"))
-                    )
-                    .foregroundStyle(.white)
+                    .buttonStyle(.tactile)
+
+                    Button(action: copyPosterToPasteboard) {
+                        HStack(spacing: 5) {
+                            if copiedToast {
+                                EditorialAnimatedCheckmark(isChecked: true, size: 13, isDark: isDarkMode)
+                            } else {
+                                Image(systemName: "doc.on.doc.fill")
+                                    .font(.system(size: 10.5))
+                            }
+                            Text(copiedToast ? "已复制" : "复制海报 (⌘C)")
+                                .font(.system(size: 11, weight: .semibold))
+                        }
+                        .padding(.horizontal, 12)
+                        .padding(.vertical, 6)
+                        .background(
+                            Capsule()
+                                .fill(copiedToast ? theme.positive : theme.primaryButtonFill)
+                        )
+                        .foregroundStyle(copiedToast ? theme.onPositive : theme.onPrimaryButton)
+                    }
+                    .buttonStyle(.tactile)
+                    .keyboardShortcut("c", modifiers: [.command])
                 }
-                .buttonStyle(.plain)
-                .keyboardShortcut("c", modifiers: [.command])
             }
         }
         .padding(.horizontal, 18)
         .padding(.vertical, 12)
-        .frame(width: 440, height: 405)
+        .frame(maxWidth: .infinity, maxHeight: .infinity)
     }
 
-    // MARK: - 海报渲染视图（支持 5 款多元模板设计）
+    // MARK: - 海报渲染视图
     private var posterCanvasView: some View {
         let isAnniv = event.isElapsedAnniversary(from: referenceDate)
         let diff = isAnniv ? event.elapsedAnniversaryDays(from: referenceDate) : abs(event.daysDifference(from: referenceDate))
@@ -184,41 +192,117 @@ struct PosterStudioSheet: View {
         let themeColor = event.swiftUIColor
 
         return ZStack {
-            // 背景层
             switch selectedTemplate {
-            case .auroraGlass:
+            case .warmPaper:
                 LinearGradient(
-                    colors: [Color(hex: "#DCE8FF"), Color(hex: "#F5F8FF"), Color(hex: "#FCE5D8")],
+                    colors: [Color(hex: "#F7F3EE"), Color(hex: "#EFE7DB")],
                     startPoint: .topLeading,
                     endPoint: .bottomTrailing
                 )
             case .swissGrid:
-                Color.white
+                Color(hex: "#FCFAF7")
             case .darkMinimal:
                 LinearGradient(
-                    colors: [Color(hex: "#0F172A"), Color(hex: "#1E1B4B")],
+                    colors: [Color(hex: "#1C1A17"), Color(hex: "#2A241E")],
                     startPoint: .topLeading,
                     endPoint: .bottomTrailing
                 )
             case .tearOffCalendar:
-                Color(hex: "#FAF9F5")
+                Color(hex: "#FCFAF7")
             case .polaroid:
-                Color(hex: "#F5F2EB")
+                Color(hex: "#F6F1EA")
             }
 
-            // 内容层
             switch selectedTemplate {
+            case .warmPaper:
+                warmPaperPosterContent(diff: diff, workdays: workdays, isPast: isAnniv, themeColor: themeColor)
             case .tearOffCalendar:
                 tearOffCalendarContent(diff: diff, workdays: workdays, isPast: isAnniv, themeColor: themeColor)
             case .polaroid:
                 polaroidContent(diff: diff, workdays: workdays, isPast: isAnniv, themeColor: themeColor)
             case .swissGrid:
                 swissGridContent(diff: diff, workdays: workdays, isPast: isAnniv, themeColor: themeColor)
-            default:
+            case .darkMinimal:
                 defaultPosterContent(diff: diff, workdays: workdays, isPast: isAnniv, themeColor: themeColor)
             }
         }
         .frame(width: 260, height: 280)
+    }
+
+    // 首推：文学书卷 / 暖纸质感海报名片
+    private func warmPaperPosterContent(diff: Int, workdays: Int, isPast: Bool, themeColor: Color) -> some View {
+        VStack(alignment: .leading, spacing: 10) {
+            HStack {
+                HStack(spacing: 4) {
+                    Text("COUNTDOWN")
+                    Text("/")
+                        .foregroundStyle(AppThemeTokens.Palette.terracotta)
+                    Text("ONE")
+                }
+                .font(.system(size: 8.5, weight: .semibold))
+                .tracking(2.0)
+                .foregroundStyle(Color(hex: "#767471"))
+
+                Spacer()
+
+                Image(systemName: event.icon)
+                    .font(.system(size: 12.5, weight: .semibold))
+                    .foregroundStyle(AppThemeTokens.Palette.terracotta)
+            }
+
+            Rectangle()
+                .fill(Color(hex: "#E6DFD5"))
+                .frame(height: 1)
+
+            Spacer(minLength: 2)
+
+            VStack(alignment: .leading, spacing: 6) {
+                Text(event.title)
+                    .font(AppThemeTokens.defaultEditorial.titleFont(size: 21, weight: .semibold))
+                    .tracking(-0.3)
+                    .foregroundStyle(Color(hex: "#1E1F22"))
+                    .lineLimit(2)
+
+                HStack(alignment: .firstTextBaseline, spacing: 5) {
+                    Text(posterPrefixLabel)
+                        .font(.system(size: 12.5, weight: .medium))
+                        .foregroundStyle(Color(hex: "#767471"))
+
+                    Text("\(abs(diff))")
+                        .font(AppThemeTokens.defaultEditorial.numberFont(size: 52, weight: .bold))
+                        .foregroundStyle(AppThemeTokens.Palette.terracotta)
+
+                    Text("天")
+                        .font(.system(size: 13.5, weight: .medium))
+                        .foregroundStyle(Color(hex: "#767471"))
+                }
+            }
+
+            // 阅读进度条风格细线
+            GeometryReader { geo in
+                ZStack(alignment: .leading) {
+                    Capsule().fill(Color(hex: "#EAE3D6")).frame(height: 3)
+                    Capsule()
+                        .fill(AppThemeTokens.Palette.terracotta)
+                        .frame(width: max(12, geo.size.width * CGFloat(event.progress(at: referenceDate))), height: 3)
+                }
+            }
+            .frame(height: 3)
+
+            Text(posterSubtitleLine)
+                .font(.system(size: 10, weight: .medium))
+                .foregroundStyle(Color(hex: "#767471"))
+                .lineLimit(1)
+
+            Spacer(minLength: 2)
+
+            Text("“\(customQuote)”")
+                .font(AppThemeTokens.defaultEditorial.titleFont(size: 10, weight: .regular))
+                .italic()
+                .foregroundStyle(Color(hex: "#767471"))
+                .lineLimit(2)
+        }
+        .padding(20)
     }
 
     private var posterPrefixLabel: String {
@@ -247,7 +331,7 @@ struct PosterStudioSheet: View {
                 Text("COUNTDOWN · 时间印记")
                     .font(.system(size: 8.5, weight: .bold, design: .monospaced))
                     .tracking(1.0)
-                    .foregroundStyle(selectedTemplate == .darkMinimal ? .white.opacity(0.6) : .secondary)
+                    .foregroundStyle(selectedTemplate == .darkMinimal ? .white.opacity(0.6) : .secondary) // fixed-dark-surface
                 Spacer()
                 Image(systemName: event.icon)
                     .font(.system(size: 13, weight: .bold))
@@ -261,13 +345,13 @@ struct PosterStudioSheet: View {
 
             Text(event.title)
                 .font(.system(size: 18, weight: .heavy, design: .rounded))
-                .foregroundStyle(selectedTemplate == .darkMinimal ? .white : Color(hex: "#1E2430"))
+                .foregroundStyle(selectedTemplate == .darkMinimal ? .white : Color(hex: "#1E2430")) // fixed-dark-surface
                 .lineLimit(1)
 
             HStack(alignment: .firstTextBaseline, spacing: 4) {
                 Text(posterPrefixLabel)
                     .font(.system(size: 13, weight: .semibold))
-                    .foregroundStyle(selectedTemplate == .darkMinimal ? .white.opacity(0.7) : .secondary)
+                    .foregroundStyle(selectedTemplate == .darkMinimal ? .white.opacity(0.7) : .secondary) // fixed-dark-surface
 
                 Text("\(abs(diff))")
                     .font(.system(size: 52, weight: .heavy, design: .rounded))
@@ -275,12 +359,12 @@ struct PosterStudioSheet: View {
 
                 Text("天")
                     .font(.system(size: 14, weight: .bold))
-                    .foregroundStyle(selectedTemplate == .darkMinimal ? .white.opacity(0.8) : .secondary)
+                    .foregroundStyle(selectedTemplate == .darkMinimal ? .white.opacity(0.8) : .secondary) // fixed-dark-surface
             }
 
             Text(posterSubtitleLine)
                 .font(.system(size: 10.5, weight: .medium))
-                .foregroundStyle(selectedTemplate == .darkMinimal ? .white.opacity(0.65) : .secondary)
+                .foregroundStyle(selectedTemplate == .darkMinimal ? .white.opacity(0.65) : .secondary) // fixed-dark-surface
                 .lineLimit(1)
 
             Spacer(minLength: 4)
@@ -369,11 +453,11 @@ struct PosterStudioSheet: View {
                 HStack {
                     Text("COUNTDOWN · 撕页日历")
                         .font(.system(size: 9.5, weight: .heavy, design: .rounded))
-                        .foregroundStyle(.white)
+                        .foregroundStyle(.white) // fixed-dark-surface
                     Spacer()
                     Text(LunarCalendarHelper.monthDayWeekdayFormatter.string(from: referenceDate))
                         .font(.system(size: 9.5, weight: .bold))
-                        .foregroundStyle(.white.opacity(0.9))
+                        .foregroundStyle(.white.opacity(0.9)) // fixed-dark-surface
                 }
                 .padding(.horizontal, 14)
                 .padding(.top, 9)
@@ -546,6 +630,7 @@ struct PosterStudioSheet: View {
 
 // MARK: - 菜单栏常驻浮窗专属：紧凑型微型月历卡片
 struct MenuBarMiniCalendarView: View {
+    @Environment(\.appTheme) private var theme
     @ObservedObject var store: WorkbenchStore
     private let weekdays = ["一", "二", "三", "四", "五", "六", "日"]
 
@@ -560,20 +645,20 @@ struct MenuBarMiniCalendarView: View {
                             .foregroundStyle(.secondary)
                             .frame(width: 18, height: 18)
                     }
-                    .buttonStyle(.plain)
+                    .buttonStyle(.tactile)
                     .help("上个月")
 
                     Text(monthYearTitle(for: store.displayedMonthDate))
-                        .font(.system(size: 12.5, weight: .bold, design: .rounded))
-                        .foregroundStyle(.primary)
+                        .font(theme.titleFont(size: 13.5, weight: .semibold))
+                        .foregroundStyle(theme.inkPrimary)
 
                     Button(action: { store.changeMonth(by: 1) }) {
                         Image(systemName: "chevron.right")
                             .font(.system(size: 9.5, weight: .bold))
-                            .foregroundStyle(.secondary)
+                            .foregroundStyle(theme.inkSecondary)
                             .frame(width: 18, height: 18)
                     }
-                    .buttonStyle(.plain)
+                    .buttonStyle(.tactile)
                     .help("下个月")
                 }
 
@@ -582,20 +667,25 @@ struct MenuBarMiniCalendarView: View {
                 Button("今天") {
                     store.jumpToToday()
                 }
-                .buttonStyle(.plain)
-                .font(.system(size: 10, weight: .semibold))
-                .foregroundStyle(Color(hex: "#2563EB"))
-                .padding(.horizontal, 6)
-                .padding(.vertical, 2)
-                .background(Capsule().fill(Color(hex: "#2563EB").opacity(0.12)))
+                .buttonStyle(.tactile)
+                .font(theme.bodyFont(size: 10, weight: .semibold))
+                .foregroundStyle(theme.accent)
+                .padding(.horizontal, 8)
+                .padding(.vertical, 2.5)
+                .background(Capsule().fill(theme.accentSoft))
+                .capsuleBorder(theme.accent.opacity(0.22), lineWidth: 0.8)
             }
 
             // 星期表头
             HStack(spacing: 0) {
                 ForEach(0..<7, id: \.self) { idx in
                     Text(weekdays[idx])
-                        .font(.system(size: 9.5, weight: .medium))
-                        .foregroundStyle(idx >= 5 ? Color(hex: "#2563EB").opacity(0.85) : .secondary)
+                        .font(theme.bodyFont(size: 9.5, weight: .semibold))
+                        .foregroundStyle(
+                            idx >= 5
+                                ? theme.accent.opacity(0.85)
+                                : theme.inkMuted
+                        )
                         .frame(maxWidth: .infinity)
                 }
             }
@@ -611,39 +701,33 @@ struct MenuBarMiniCalendarView: View {
                 }
             }
         }
-        .padding(8)
-        .background(
-            RoundedRectangle(cornerRadius: 10, style: .continuous)
-                .fill(Color.primary.opacity(store.isDarkMode ? 0.08 : 0.035))
-        )
-        .overlay(
-            RoundedRectangle(cornerRadius: 10, style: .continuous)
-                .strokeBorder(Color.primary.opacity(0.06), lineWidth: 0.8)
-        )
+        .padding(9)
+        .themedCard(cornerRadius: 12)
     }
 
     private func miniDayCell(day: CalendarDayItem) -> some View {
         let isSelected = Calendar.current.isDate(day.date, inSameDayAs: store.selectedDate)
+        let accent = theme.accent
         return Button(action: {
             store.selectedDate = day.date
         }) {
             VStack(spacing: 1) {
                 Text("\(day.dayNumber)")
-                    .font(.system(size: 10.5, weight: day.isToday || isSelected ? .bold : .medium, design: .rounded))
+                    .font(theme.numberFont(size: 11, weight: day.isToday || isSelected ? .bold : .medium))
                     .foregroundStyle(
                         isSelected ? Color.white :
-                        day.isToday ? Color(hex: "#2563EB") :
-                        day.isCurrentMonth ? (day.isWeekend ? Color(hex: "#2563EB").opacity(0.9) : .primary) :
-                        .secondary.opacity(0.35)
+                        day.isToday ? accent :
+                        day.isCurrentMonth ? (day.isWeekend ? accent.opacity(0.85) : theme.inkPrimary) :
+                        theme.inkMuted.opacity(0.42)
                     )
 
                 if !day.eventColors.isEmpty {
                     Circle()
-                        .fill(isSelected ? Color.white : Color(hex: day.eventColors.first ?? "#2563EB"))
+                        .fill(isSelected ? Color.white : (day.eventColors.first.map { Color(hex: $0) } ?? accent))
                         .frame(width: 3, height: 3)
                 } else if day.solarTerm != nil || day.festival != nil {
                     Circle()
-                        .fill(isSelected ? Color.white : Color(hex: "#2563EB").opacity(0.65))
+                        .fill(isSelected ? Color.white : accent.opacity(0.65))
                         .frame(width: 2.5, height: 2.5)
                 } else {
                     Spacer().frame(height: 3)
@@ -652,35 +736,35 @@ struct MenuBarMiniCalendarView: View {
             .frame(maxWidth: .infinity)
             .frame(height: 22)
             .background(
-                RoundedRectangle(cornerRadius: 5, style: .continuous)
-                    .fill(isSelected ? Color(hex: "#2563EB") : (day.isToday ? Color(hex: "#2563EB").opacity(0.12) : Color.clear))
+                RoundedRectangle(cornerRadius: 6, style: .continuous)
+                    .fill(isSelected ? accent : (day.isToday ? theme.accentSoft : Color.clear))
             )
         }
         .buttonStyle(.plain)
     }
 
     private func monthYearTitle(for date: Date) -> String {
-        let f = DateFormatter()
-        f.locale = Locale(identifier: "zh_CN")
-        f.dateFormat = "yyyy年M月"
-        return f.string(from: date)
+        LunarCalendarHelper.monthYearFormatter.string(from: date)
     }
 }
 
 // MARK: - 电脑屏幕顶部菜单栏常驻快捷浮窗 (MenuBarExtra Popover - 增强交互版)
 struct MenuBarPopoverView: View {
+    @Environment(\.appTheme) private var theme
     @ObservedObject var store: WorkbenchStore
     @Environment(\.openWindow) private var openWindow
 
     @State private var quickTodoInput: String = ""
+    @Namespace private var menuBarTabNamespace
 
     var body: some View {
         VStack(spacing: 0) {
             // 顶部统一快捷操作条：[🗓️ 倒数日历 | ⏱️ 专注计时] + [🖥️ 打开主日历]
             popoverHeader
 
-            Divider()
-                .overlay(Color.primary.opacity(0.08))
+            Rectangle()
+                .fill(theme.hairline)
+                .frame(height: 1)
 
             // 浮窗主视区切换
             Group {
@@ -692,6 +776,8 @@ struct MenuBarPopoverView: View {
             }
         }
         .frame(width: 320, height: 440)
+        .background(theme.canvas)
+        .tint(theme.accent)
         .preferredColorScheme(store.isDarkMode ? .dark : .light)
         .onAppear {
             if store.isFocusRunning {
@@ -725,8 +811,8 @@ struct MenuBarPopoverView: View {
                 }
             }
             .padding(3)
-            .background(Capsule().fill(Color.primary.opacity(store.isDarkMode ? 0.08 : 0.05)))
-            .overlay(Capsule().strokeBorder(Color.primary.opacity(0.08), lineWidth: 0.8))
+            .background(Capsule().fill(theme.pillInactive))
+            .capsuleBorder(theme.hairline, lineWidth: 1)
 
             Spacer()
 
@@ -742,13 +828,13 @@ struct MenuBarPopoverView: View {
                     Image(systemName: "macwindow")
                         .font(.system(size: 10, weight: .bold))
                     Text("打开主日历")
-                        .font(.system(size: 10.5, weight: .semibold))
+                        .font(theme.bodyFont(size: 10.5, weight: .semibold))
                 }
-                .foregroundStyle(Color(hex: "#2563EB"))
-                .padding(.horizontal, 8)
+                .foregroundStyle(theme.accent)
+                .padding(.horizontal, 9)
                 .padding(.vertical, 4)
-                .background(Capsule().fill(Color(hex: "#2563EB").opacity(0.12)))
-                .overlay(Capsule().strokeBorder(Color(hex: "#2563EB").opacity(0.25), lineWidth: 0.8))
+                .background(Capsule().fill(theme.accentSoft))
+                .capsuleBorder(theme.accent.opacity(0.28), lineWidth: 0.8)
             }
             .buttonStyle(.plain)
             .help("在屏幕中央唤出完整双栏日历工作台")
@@ -756,6 +842,7 @@ struct MenuBarPopoverView: View {
         .padding(.horizontal, 12)
         .padding(.top, 10)
         .padding(.bottom, 8)
+        .background(theme.surface())
     }
 
     private func tabButton(title: String, systemImage: String, isSelected: Bool, action: @escaping () -> Void) -> some View {
@@ -764,21 +851,20 @@ struct MenuBarPopoverView: View {
                 Image(systemName: systemImage)
                     .font(.system(size: 9.5, weight: .bold))
                 Text(title)
-                    .font(.system(size: 11, weight: isSelected ? .bold : .medium))
+                    .font(theme.bodyFont(size: 11, weight: isSelected ? .semibold : .medium))
             }
-            .foregroundStyle(isSelected ? (store.isDarkMode ? Color.white : Color(hex: "#1E293B")) : .secondary)
-            .padding(.horizontal, 8)
+            .foregroundStyle(isSelected ? theme.onAccent : theme.inkSecondary)
+            .padding(.horizontal, 9)
             .padding(.vertical, 4)
-            .background(
-                Capsule()
-                    .fill(isSelected
-                          ? (store.isDarkMode ? Color.white.opacity(0.18) : Color.white)
-                          : Color.clear
-                    )
-                    .shadow(color: isSelected ? Color.black.opacity(store.isDarkMode ? 0.25 : 0.08) : Color.clear, radius: 2.5, x: 0, y: 1)
-            )
+            .background {
+                if isSelected {
+                    Capsule()
+                        .fill(theme.accent)
+                        .matchedGeometryEffect(id: "menuBarTabPill", in: menuBarTabNamespace)
+                }
+            }
         }
-        .buttonStyle(.plain)
+        .buttonStyle(.tactile)
     }
 
     // MARK: - 菜单栏小组件专用：专注番茄钟完整面板 (完全呈现第二页面核心视图)
@@ -800,11 +886,13 @@ struct MenuBarPopoverView: View {
                     // 1. 顶部公农历今天提示
                     HStack {
                         VStack(alignment: .leading, spacing: 2) {
+                            theme.eyebrowView(size: 8.5)
                             Text(LunarCalendarHelper.fullLunarMonthDay(for: store.nowDate))
-                                .font(.system(size: 13, weight: .bold))
+                                .font(theme.titleFont(size: 14, weight: .semibold))
+                                .foregroundStyle(theme.inkPrimary)
                             Text(formattedToday(store.nowDate))
-                                .font(.system(size: 11))
-                                .foregroundStyle(.secondary)
+                                .font(theme.bodyFont(size: 11))
+                                .foregroundStyle(theme.inkSecondary)
                         }
                         Spacer()
                     }
@@ -820,22 +908,22 @@ struct MenuBarPopoverView: View {
                         VStack(spacing: 8) {
                             HStack(spacing: 8) {
                                 Image(systemName: primary.icon)
-                                    .font(.system(size: 14, weight: .bold))
+                                    .font(.system(size: 13.5, weight: .semibold))
                                     .foregroundStyle(primary.swiftUIColor)
-                                    .frame(width: 24, height: 24)
+                                    .frame(width: 26, height: 26)
                                     .background(
-                                        RoundedRectangle(cornerRadius: 6, style: .continuous)
-                                            .fill(primary.swiftUIColor.opacity(0.14))
+                                        RoundedRectangle(cornerRadius: 7, style: .continuous)
+                                            .fill(primary.swiftUIColor.opacity(0.13))
                                     )
 
                                 VStack(alignment: .leading, spacing: 2) {
                                     Text(primary.title)
-                                        .font(.system(size: 13, weight: .bold))
-                                        .foregroundStyle(.primary)
+                                        .font(theme.titleFont(size: 13.5, weight: .semibold))
+                                        .foregroundStyle(theme.inkPrimary)
                                         .lineLimit(1)
                                     Text(isElapsed ? (primary.milestoneBadgeText(from: store.nowDate) ?? primary.displaySubtitle(from: store.nowDate)) : primary.displaySubtitle(from: store.nowDate))
-                                        .font(.system(size: 10.5))
-                                        .foregroundStyle(.secondary)
+                                        .font(theme.bodyFont(size: 10.5))
+                                        .foregroundStyle(theme.inkSecondary)
                                         .lineLimit(1)
                                 }
 
@@ -845,21 +933,21 @@ struct MenuBarPopoverView: View {
                                     HStack(alignment: .firstTextBaseline, spacing: 2) {
                                         if isElapsed {
                                             Text(primary.includesToday ? "第" : "已")
-                                                .font(.system(size: 10.5, weight: .bold))
-                                                .foregroundStyle(.secondary)
+                                                .font(theme.bodyFont(size: 10.5, weight: .bold))
+                                                .foregroundStyle(theme.inkSecondary)
                                             Text("\(elapsedDays)")
-                                                .font(.system(size: 20, weight: .heavy, design: .rounded))
+                                                .font(theme.numberFont(size: 22, weight: .bold))
                                                 .foregroundStyle(primary.swiftUIColor)
                                             Text("天")
-                                                .font(.system(size: 10.5, weight: .bold))
-                                                .foregroundStyle(.secondary)
+                                                .font(theme.bodyFont(size: 10.5, weight: .bold))
+                                                .foregroundStyle(theme.inkSecondary)
                                         } else {
                                             Text("\(abs(diff))")
-                                                .font(.system(size: 20, weight: .heavy, design: .rounded))
+                                                .font(theme.numberFont(size: 22, weight: .bold))
                                                 .foregroundStyle(primary.swiftUIColor)
                                             Text(diff >= 0 ? "天后" : "天前")
-                                                .font(.system(size: 10.5, weight: .bold))
-                                                .foregroundStyle(.secondary)
+                                                .font(theme.bodyFont(size: 10.5, weight: .bold))
+                                                .foregroundStyle(theme.inkSecondary)
                                         }
                                     }
 
@@ -880,14 +968,14 @@ struct MenuBarPopoverView: View {
                                     } label: {
                                         HStack(spacing: 2) {
                                             Text("切换")
-                                                .font(.system(size: 9.5, weight: .semibold))
+                                                .font(theme.bodyFont(size: 9.5, weight: .semibold))
                                             Image(systemName: "chevron.up.chevron.down")
                                                 .font(.system(size: 7, weight: .bold))
                                         }
-                                        .foregroundStyle(.secondary)
-                                        .padding(.horizontal, 5)
+                                        .foregroundStyle(theme.inkSecondary)
+                                        .padding(.horizontal, 6)
                                         .padding(.vertical, 2)
-                                        .background(Capsule().fill(Color.primary.opacity(0.06)))
+                                        .background(Capsule().fill(theme.pillInactive))
                                     }
                                     .menuStyle(.borderlessButton)
                                     .fixedSize()
@@ -898,7 +986,7 @@ struct MenuBarPopoverView: View {
                             GeometryReader { geo in
                                 ZStack(alignment: .leading) {
                                     Capsule()
-                                        .fill(Color.primary.opacity(0.08))
+                                        .fill(theme.pillInactive)
                                         .frame(height: 4)
                                     Capsule()
                                         .fill(primary.swiftUIColor)
@@ -907,40 +995,37 @@ struct MenuBarPopoverView: View {
                             }
                             .frame(height: 4)
                         }
-                        .padding(10)
-                        .background(
-                            RoundedRectangle(cornerRadius: 12, style: .continuous)
-                                .fill(Color.primary.opacity(0.04))
-                        )
-                        .overlay(
-                            RoundedRectangle(cornerRadius: 12, style: .continuous)
-                                .strokeBorder(Color.primary.opacity(0.08), lineWidth: 1)
-                        )
+                        .padding(11)
+                        .themedCard(cornerRadius: 14)
+                        .editorialSpotlight(isDark: store.isDarkMode, cornerRadius: 14, tint: primary.swiftUIColor)
                     }
 
-                    Divider()
+                    Rectangle()
+                        .fill(theme.divider)
+                        .frame(height: 1)
 
                     // 3. 今日待办快捷速查与即时勾选
                     VStack(alignment: .leading, spacing: 6) {
                         HStack {
                             Text("今日待办")
-                                .font(.system(size: 11, weight: .bold))
-                                .foregroundStyle(.secondary)
+                                .font(theme.bodyFont(size: 11, weight: .bold))
+                                .foregroundStyle(theme.inkSecondary)
                             Spacer()
                             let todayTodos = store.todos.filter { Calendar.current.isDateInToday($0.scheduledDate) }
                             let completedCount = todayTodos.filter { $0.isCompleted }.count
                             if !todayTodos.isEmpty {
                                 Text("\(completedCount)/\(todayTodos.count)")
-                                    .font(.system(size: 10, weight: .bold, design: .monospaced))
-                                    .foregroundStyle(.secondary)
+                                    .font(theme.monoFont(size: 10, weight: .bold))
+                                    .foregroundStyle(theme.inkSecondary)
+                                    .contentTransition(.numericText())
                             }
                         }
 
                         let todayList = store.todos.filter { Calendar.current.isDateInToday($0.scheduledDate) }
                         if todayList.isEmpty {
                             Text("今天没有未结待办，轻装前行")
-                                .font(.system(size: 11))
-                                .foregroundStyle(.tertiary)
+                                .font(theme.bodyFont(size: 11))
+                                .foregroundStyle(theme.inkMuted)
                                 .padding(.vertical, 2)
                         } else {
                             ForEach(todayList.prefix(3)) { todo in
@@ -950,16 +1035,18 @@ struct MenuBarPopoverView: View {
                                             store.toggleTodo(todo)
                                         }
                                     }) {
-                                        Image(systemName: todo.isCompleted ? "checkmark.circle.fill" : "circle")
-                                            .font(.system(size: 13))
-                                            .foregroundStyle(todo.isCompleted ? Color(hex: "#10B981") : .secondary)
+                                        EditorialAnimatedCheckmark(
+                                            isChecked: todo.isCompleted,
+                                            size: 14,
+                                            isDark: store.isDarkMode
+                                        )
                                     }
-                                    .buttonStyle(.plain)
+                                    .buttonStyle(.tactile(scale: 0.9))
 
                                     Text(todo.title)
-                                        .font(.system(size: 12))
+                                        .font(theme.bodyFont(size: 12))
                                         .strikethrough(todo.isCompleted)
-                                        .foregroundStyle(todo.isCompleted ? .secondary : .primary)
+                                        .foregroundStyle(todo.isCompleted ? theme.inkMuted : theme.inkPrimary)
                                         .lineLimit(1)
 
                                     Spacer()
@@ -972,11 +1059,12 @@ struct MenuBarPopoverView: View {
                         HStack(spacing: 6) {
                             Image(systemName: "plus.circle")
                                 .font(.system(size: 11))
-                                .foregroundStyle(.secondary)
+                                .foregroundStyle(theme.accent)
 
                             TextField("回车快速添加待办...", text: $quickTodoInput)
                                 .textFieldStyle(.plain)
-                                .font(.system(size: 11.5))
+                                .font(theme.bodyFont(size: 11.5))
+                                .foregroundStyle(theme.inkPrimary)
                                 .onSubmit {
                                     let text = quickTodoInput.trimmingCharacters(in: .whitespacesAndNewlines)
                                     if !text.isEmpty {
@@ -985,20 +1073,26 @@ struct MenuBarPopoverView: View {
                                     }
                                 }
                         }
-                        .padding(.horizontal, 8)
-                        .padding(.vertical, 4.5)
+                        .padding(.horizontal, 9)
+                        .padding(.vertical, 5.5)
                         .background(
-                            RoundedRectangle(cornerRadius: 8, style: .continuous)
-                                .fill(Color.primary.opacity(0.04))
+                            RoundedRectangle(cornerRadius: 10, style: .continuous)
+                                .fill(theme.surface())
+                        )
+                        .overlay(
+                            RoundedRectangle(cornerRadius: 10, style: .continuous)
+                                .strokeBorder(theme.hairline, lineWidth: 1)
                         )
                     }
 
-                    Divider()
+                    Rectangle()
+                        .fill(theme.divider)
+                        .frame(height: 1)
 
                     // 4. 近期倒数日快捷列表
                     Text("近期倒数日")
-                        .font(.system(size: 11, weight: .bold))
-                        .foregroundStyle(.secondary)
+                        .font(theme.bodyFont(size: 11, weight: .bold))
+                        .foregroundStyle(theme.inkSecondary)
 
                     ForEach(store.filteredCountdowns.prefix(3)) { item in
                         let diff = item.daysDifference(from: store.nowDate)
@@ -1017,56 +1111,60 @@ struct MenuBarPopoverView: View {
 
                                 VStack(alignment: .leading, spacing: 1) {
                                     Text(item.title)
-                                        .font(.system(size: 12, weight: .semibold))
-                                        .foregroundStyle(.primary)
+                                        .font(theme.titleFont(size: 12.5, weight: .semibold))
+                                        .foregroundStyle(theme.inkPrimary)
                                     Text(item.isElapsedAnniversary(from: store.nowDate) ? (item.milestoneBadgeText(from: store.nowDate) ?? item.displaySubtitle(from: store.nowDate)) : item.displaySubtitle(from: store.nowDate))
-                                        .font(.system(size: 10))
-                                        .foregroundStyle(.secondary)
+                                        .font(theme.bodyFont(size: 10))
+                                        .foregroundStyle(theme.inkSecondary)
                                 }
 
                                 Spacer()
 
                                 if item.isElapsedAnniversary(from: store.nowDate) {
                                     Text("\(item.includesToday ? "第" : "已") \(item.elapsedAnniversaryDays(from: store.nowDate)) 天")
-                                        .font(.system(size: 12, weight: .bold, design: .rounded))
+                                        .font(theme.numberFont(size: 12.5, weight: .bold))
                                         .foregroundStyle(item.swiftUIColor)
                                 } else {
                                     Text(diff >= 0 ? "\(diff) 天后" : "\(abs(diff)) 天前")
-                                        .font(.system(size: 12, weight: .bold, design: .rounded))
+                                        .font(theme.numberFont(size: 12.5, weight: .bold))
                                         .foregroundStyle(item.swiftUIColor)
                                 }
                             }
-                            .padding(.vertical, 3)
+                            .padding(.vertical, 3.5)
                             .contentShape(Rectangle())
                         }
-                        .buttonStyle(.plain)
+                        .buttonStyle(.tactile)
                     }
                 }
                 .padding(16)
             }
 
-            Divider()
-
-            // 5. 底部固定操作区：一键激活/唤醒主窗口 + 退出
+            // 5. 底部固定操作区：暖白底色 + 1px 暖灰顶边 + 陶土红主操作
             HStack {
                 Button("打开主日历窗口") {
                     MainWindowManager.shared.show(store: store)
                 }
-                .buttonStyle(.plain)
-                .font(.system(size: 12, weight: .semibold))
-                .foregroundStyle(Color(hex: "#2563EB"))
+                .buttonStyle(.tactile)
+                .font(theme.bodyFont(size: 12, weight: .semibold))
+                .foregroundStyle(theme.accent)
 
                 Spacer()
 
                 Button("退出") {
                     NSApplication.shared.terminate(nil)
                 }
-                .buttonStyle(.plain)
-                .font(.system(size: 12))
-                .foregroundStyle(.secondary)
+                .buttonStyle(.tactile)
+                .font(theme.bodyFont(size: 12))
+                .foregroundStyle(theme.inkSecondary)
             }
             .padding(.horizontal, 16)
-            .padding(.vertical, 8)
+            .padding(.vertical, 9)
+            .background(theme.surface())
+            .overlay(alignment: .top) {
+                Rectangle()
+                    .fill(theme.hairline)
+                    .frame(height: 1)
+            }
         }
     }
 

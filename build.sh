@@ -8,6 +8,11 @@ if [ -f "Resources/AppIcon.icns" ]; then
   cp "Resources/AppIcon.icns" "CountDown.app/Contents/Resources/AppIcon.icns"
 fi
 
+APP_PLIST="CountDown.app/Contents/Info.plist"
+MARKETING_VERSION="$(/usr/libexec/PlistBuddy -c 'Print :CFBundleShortVersionString' "$APP_PLIST")"
+PREVIOUS_BUILD="$(/usr/libexec/PlistBuddy -c 'Print :CFBundleVersion' "$APP_PLIST")"
+BUILD_NUMBER="$((PREVIOUS_BUILD + 1))"
+
 SDK_PATH="$(xcrun --show-sdk-path)"
 ARCH="$(uname -m)"
 TARGET_TRIPLE="${ARCH}-apple-macosx14.0"
@@ -128,6 +133,12 @@ if [ -n "$METADATA_PROCESSOR" ] && [ -x "$METADATA_PROCESSOR" ]; then
     --force >/dev/null
 fi
 
+# 仅替换构建号，保留受 Git 跟踪的主程序 plist 格式。
+/usr/bin/sed -i '' -e "/<key>CFBundleVersion<\\/key>/{n;s|<string>[^<]*</string>|<string>$BUILD_NUMBER</string>|;}" "$APP_PLIST"
+test "$(/usr/libexec/PlistBuddy -c 'Print :CFBundleVersion' "$APP_PLIST")" = "$BUILD_NUMBER"
+/usr/libexec/PlistBuddy -c "Set :CFBundleShortVersionString $MARKETING_VERSION" "$WIDGET_APPEX/Contents/Info.plist"
+/usr/libexec/PlistBuddy -c "Set :CFBundleVersion $BUILD_NUMBER" "$WIDGET_APPEX/Contents/Info.plist"
+
 echo "🔐 正在签名小组件与主应用程序..."
 codesign --force --sign - "$WIDGET_APPEX"
 codesign --force --deep --sign - CountDown.app
@@ -142,11 +153,24 @@ swiftc -sdk "$SDK_PATH" -target "$TARGET_TRIPLE" \
   Sources/CountDown/Services/LunarCalendarHelper.swift \
   Sources/CountDown/Services/ChinaHolidayService.swift \
   Sources/CountDown/Models/CountdownModels.swift \
+  Sources/CountDown/Models/WidgetDataPayload.swift \
+  Sources/CountDown/Models/CalendarScheduleModels.swift \
   Sources/CountDown/Services/AppleSyncLedger.swift \
   Sources/CountDown/Services/AppleSyncPlanner.swift \
   Tests/AppleSyncTests.swift \
   -o .build/AppleSyncTests
 ./.build/AppleSyncTests
 
-echo "✅ 编译与测试全部完成！包含主应用与桌面小组件。"
+echo "🛡️ 正在运行界面与主题守卫测试 UIGuardTests ..."
+swiftc -sdk "$SDK_PATH" -target "$TARGET_TRIPLE" \
+  Sources/CountDown/Services/LunarCalendarHelper.swift \
+  Sources/CountDown/Services/ChinaHolidayService.swift \
+  Sources/CountDown/Models/CountdownModels.swift \
+  Sources/CountDown/Models/WidgetDataPayload.swift \
+  Sources/CountDown/Models/AppDesignTheme.swift \
+  Tests/UIGuardTests.swift \
+  -o .build/UIGuardTests
+./.build/UIGuardTests "$PWD"
+
+echo "✅ CountDown ${MARKETING_VERSION}（构建 ${BUILD_NUMBER}）编译与测试完成，包含主应用与桌面小组件。"
 echo "👉 可直接运行: open CountDown.app"

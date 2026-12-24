@@ -1,148 +1,283 @@
 import SwiftUI
 import AppKit
 
-// MARK: - 主窗口根视图（融合左日历 64% + 右面板 36% + 弥散极光毛玻璃画布）
+// MARK: - 主窗口根视图（融合左日历 64% + 右面板 36% + 暖纸书卷画布）
 struct MainWorkbenchView: View {
     @ObservedObject var store: WorkbenchStore
     var isCompact: Bool = false
+    @State private var showsStateStorageError = false
+
+    private var hasActiveModal: Bool {
+        store.isPreferencesSheetPresented
+            || store.posterTargetEvent != nil
+            || store.editingTodo != nil
+            || store.editingScheduleDraft != nil
+            || store.editingEvent != nil
+    }
 
     var body: some View {
-        ZStack(alignment: .center) {
-            // 基础工作台双栏内容
-            ZStack(alignment: .topTrailing) {
-                // 1. 底层原生 macOS 毛玻璃 + 冷暖双色弥散光斑
-                backgroundGlassCanvas
+        let theme = AppThemeTokens(style: store.appDesignStyle, isDark: store.isDarkMode)
+        return ZStack(alignment: .topTrailing) {
+            // 1. 底层全局风格画布（暖纸 / 奶油黄纸 / 雾蓝琥珀大气 / 冷雾灰）
+            StyleAwareCanvasBackdrop()
 
-                // 2. 双栏工作台主体
-                HStack(spacing: 0) {
-                    LeftCalendarPane(store: store, isCompact: isCompact)
-                        .frame(minWidth: isCompact ? 405 : 560, maxWidth: .infinity, maxHeight: .infinity)
+            // 2. 双栏工作台主体
+            HStack(spacing: 0) {
+                LeftCalendarPane(store: store, isCompact: isCompact)
+                    .frame(minWidth: isCompact ? 405 : 560, maxWidth: .infinity, maxHeight: .infinity)
 
-                    if !store.isSidebarCollapsed {
-                        Divider()
-                            .overlay(Color.primary.opacity(0.065))
-
-                        RightSidebarPane(store: store, isCompact: isCompact)
-                            .frame(width: isCompact ? 314 : 375)
-                            .frame(maxHeight: .infinity)
-                            .transition(.move(edge: .trailing).combined(with: .opacity))
+                if !store.isSidebarCollapsed {
+                    if !theme.usesGlassPanels {
+                        Rectangle()
+                            .fill(theme.divider.opacity(theme.style == .butterHatch ? 0.85 : 1.0))
+                            .frame(width: 1)
                     }
-                }
 
-                // 3. 当右侧栏被收起时，右上角轻巧的展开按钮
-                if store.isSidebarCollapsed {
-                    Button(action: {
-                        withAnimation(.spring(response: 0.32, dampingFraction: 0.85)) {
-                            store.isSidebarCollapsed = false
-                        }
-                    }) {
-                        Label("展开面板", systemImage: "sidebar.right")
-                            .font(.system(size: isCompact ? 11 : 12, weight: .semibold))
-                            .padding(.horizontal, isCompact ? 8 : 10)
-                            .padding(.vertical, isCompact ? 4.5 : 6)
-                            .background(.ultraThinMaterial, in: Capsule())
-                            .overlay(Capsule().strokeBorder(Color.white.opacity(0.4), lineWidth: 1))
-                    }
-                    .buttonStyle(.plain)
-                    .padding(.top, isCompact ? 12 : 24)
-                    .padding(.trailing, isCompact ? 12 : 20)
+                    RightSidebarPane(store: store, isCompact: isCompact)
+                        .frame(width: isCompact ? 314 : 375)
+                        .frame(maxHeight: .infinity)
+                        .transition(.move(edge: .trailing).combined(with: .opacity))
                 }
             }
 
-            // 4. 偏好设置面板（常驻窗口内模态浮层，坚固防脱出，绝不与 macOS MenuBarExtra 冲突）
-            if store.isPreferencesSheetPresented {
-                Color.black.opacity(store.isDarkMode ? 0.48 : 0.28)
-                    .ignoresSafeArea()
-                    .transition(.opacity)
-                    .onTapGesture {
-                        withAnimation(.spring(response: 0.25, dampingFraction: 0.85)) {
-                            store.isPreferencesSheetPresented = false
-                        }
+            // 3. 当右侧栏被收起时，右上角轻巧的展开按钮
+            if store.isSidebarCollapsed {
+                Button(action: {
+                    withAnimation(.spring(response: 0.32, dampingFraction: 0.85)) {
+                        store.isSidebarCollapsed = false
                     }
-
-                SettingsSheetView(store: store)
-                    .transition(.asymmetric(
-                        insertion: .scale(scale: 0.96).combined(with: .opacity),
-                        removal: .scale(scale: 0.98).combined(with: .opacity)
-                    ))
-            }
-
-            // 5. 分享海报生成工坊模态浮层（纯窗口内原生浮层，点击关闭仅退出海报，绝不触碰并关闭主日历）
-            if let event = store.posterTargetEvent {
-                Color.black.opacity(store.isDarkMode ? 0.52 : 0.32)
-                    .ignoresSafeArea()
-                    .transition(.opacity)
-                    .onTapGesture {
-                        withAnimation(.spring(response: 0.25, dampingFraction: 0.85)) {
-                            store.posterTargetEvent = nil
-                        }
-                    }
-
-                PosterStudioSheet(
-                    event: event,
-                    referenceDate: store.nowDate,
-                    onClose: {
-                        withAnimation(.spring(response: 0.25, dampingFraction: 0.85)) {
-                            store.posterTargetEvent = nil
-                        }
-                    }
-                )
-                .background(
-                    ZStack {
-                        VisualEffectBlur(material: .popover, blendingMode: .withinWindow)
-                        (store.isDarkMode
-                            ? Color(red: 0.12, green: 0.13, blue: 0.18).opacity(0.96)
-                            : Color(red: 0.98, green: 0.985, blue: 0.995).opacity(0.97))
-                    }
-                )
-                .clipShape(RoundedRectangle(cornerRadius: 18, style: .continuous))
-                .shadow(color: Color.black.opacity(store.isDarkMode ? 0.45 : 0.22), radius: 30, x: 0, y: 12)
-                .overlay(
-                    RoundedRectangle(cornerRadius: 18, style: .continuous)
-                        .strokeBorder(Color.primary.opacity(store.isDarkMode ? 0.14 : 0.08), lineWidth: 1)
-                )
-                .transition(.asymmetric(
-                    insertion: .scale(scale: 0.96).combined(with: .opacity),
-                    removal: .scale(scale: 0.98).combined(with: .opacity)
-                ))
+                }) {
+                    Label("展开面板", systemImage: "sidebar.right")
+                        .font(.system(size: isCompact ? 11 : 12, weight: .semibold))
+                        .foregroundStyle(theme.inkPrimary)
+                        .padding(.horizontal, isCompact ? 8 : 11)
+                        .padding(.vertical, isCompact ? 4.5 : 6)
+                        .background(theme.surface(), in: Capsule())
+                        .capsuleBorder(theme.style == .butterHatch ? theme.outline : theme.hairline, lineWidth: theme.style == .butterHatch ? 1.2 : 1)
+                        .shadow(color: theme.shadowColor(), radius: theme.shadowRadius(), x: 0, y: theme.shadowY())
+                }
+                .buttonStyle(.tactile)
+                .padding(.top, isCompact ? AppThemeTokens.Spacing.md : AppThemeTokens.Spacing.xl)
+                .padding(.trailing, isCompact ? AppThemeTokens.Spacing.md : AppThemeTokens.Spacing.xl)
             }
         }
+        .overlay {
+            GeometryReader { proxy in
+                ZStack(alignment: .center) {
+                    // 4. 偏好设置面板（统一按容器尺寸约束，防止紧凑窗口/小窗口裁切）
+                    if store.isPreferencesSheetPresented {
+                        modalHost(
+                            kind: .settings,
+                            containerSize: proxy.size,
+                            theme: theme,
+                            onDismiss: { store.isPreferencesSheetPresented = false }
+                        ) {
+                            SettingsSheetView(store: store, isCompact: isCompact)
+                        }
+                    }
+
+                    // 5. 分享海报生成工坊模态浮层
+                    if let event = store.posterTargetEvent {
+                        modalHost(
+                            kind: .poster,
+                            containerSize: proxy.size,
+                            theme: theme,
+                            onDismiss: { store.posterTargetEvent = nil }
+                        ) {
+                            PosterStudioSheet(
+                                event: event,
+                                referenceDate: store.nowDate,
+                                isDarkMode: store.isDarkMode,
+                                onClose: {
+                                    withAnimation(.spring(response: 0.25, dampingFraction: 0.85)) {
+                                        store.posterTargetEvent = nil
+                                    }
+                                }
+                            )
+                        }
+                    }
+
+                    // 6. 编辑待办模态浮层
+                    if let todo = store.editingTodo {
+                        modalHost(
+                            kind: .todoEdit,
+                            containerSize: proxy.size,
+                            theme: theme,
+                            onDismiss: { store.editingTodo = nil }
+                        ) {
+                            TodoEditSheetView(
+                                todo: todo,
+                                isDarkMode: store.isDarkMode,
+                                isCompact: isCompact,
+                                onSave: { updated in
+                                    store.updateTodo(updated)
+                                    withAnimation(.spring(response: 0.25, dampingFraction: 0.85)) {
+                                        store.editingTodo = nil
+                                    }
+                                },
+                                onDelete: {
+                                    store.deleteTodo(todo)
+                                    withAnimation(.spring(response: 0.25, dampingFraction: 0.85)) {
+                                        store.editingTodo = nil
+                                    }
+                                },
+                                onCancel: {
+                                    withAnimation(.spring(response: 0.25, dampingFraction: 0.85)) {
+                                        store.editingTodo = nil
+                                    }
+                                }
+                            )
+                            .id(todo.id)
+                        }
+                    }
+
+                    // 7. 新建/编辑系统日历日程模态浮层
+                    if let draft = store.editingScheduleDraft {
+                        modalHost(
+                            kind: .scheduleEdit,
+                            containerSize: proxy.size,
+                            theme: theme,
+                            onDismiss: { store.editingScheduleDraft = nil }
+                        ) {
+                            ScheduleEditSheetView(
+                                draft: draft,
+                                calendars: SystemEventService.shared.availableCalendars,
+                                isDarkMode: store.isDarkMode,
+                                isCompact: isCompact,
+                                onSave: { updatedDraft, span in
+                                    if let existing = updatedDraft.existingItem {
+                                        try SystemEventService.shared.updateSchedule(item: existing, draft: updatedDraft, span: span)
+                                    } else {
+                                        try SystemEventService.shared.createSchedule(draft: updatedDraft)
+                                    }
+                                    withAnimation(.spring(response: 0.25, dampingFraction: 0.85)) {
+                                        store.editingScheduleDraft = nil
+                                    }
+                                },
+                                onDelete: { item, span in
+                                    try SystemEventService.shared.deleteSchedule(item: item, span: span)
+                                    withAnimation(.spring(response: 0.25, dampingFraction: 0.85)) {
+                                        store.editingScheduleDraft = nil
+                                    }
+                                },
+                                onCancel: {
+                                    withAnimation(.spring(response: 0.25, dampingFraction: 0.85)) {
+                                        store.editingScheduleDraft = nil
+                                    }
+                                }
+                            )
+                            .id(draft.id)
+                        }
+                    }
+
+                    // 8. 编辑倒数日模态浮层
+                    if let event = store.editingEvent {
+                        modalHost(
+                            kind: .countdownEdit,
+                            containerSize: proxy.size,
+                            theme: theme,
+                            onDismiss: { store.editingEvent = nil }
+                        ) {
+                            AddOrEditCountdownView(
+                                store: store,
+                                initialEvent: event,
+                                isCompact: isCompact,
+                                onSave: {
+                                    withAnimation(.spring(response: 0.25, dampingFraction: 0.85)) {
+                                        store.editingEvent = nil
+                                    }
+                                },
+                                onCancel: {
+                                    withAnimation(.spring(response: 0.25, dampingFraction: 0.85)) {
+                                        store.editingEvent = nil
+                                    }
+                                }
+                            )
+                            .id(event.id)
+                        }
+                    }
+                }
+                .frame(width: proxy.size.width, height: proxy.size.height)
+            }
+            .allowsHitTesting(hasActiveModal)
+        }
+        .environment(\.appTheme, theme)
         .background {
             if !isCompact {
                 WindowConfigurator(isFloatingOnTop: store.isWindowPinnedOnTop)
             }
         }
+        .disabled(!store.canSaveState)
+        .onReceive(store.$stateStorageError) { error in
+            if error != nil { showsStateStorageError = true }
+        }
+        .alert("本地数据不可用", isPresented: $showsStateStorageError) {
+            Button("好", role: .cancel) {}
+        } message: {
+            Text(store.stateStorageError ?? "")
+        }
+        .tint(theme.accent)
+        .foregroundStyle(theme.inkPrimary)
         .preferredColorScheme(store.isDarkMode ? .dark : .light)
+        .animation(.easeInOut(duration: 0.22), value: store.appDesignStyle)
     }
 
-    // MARK: - 弥散极光毛玻璃背景画布
-    private var backgroundGlassCanvas: some View {
-        ZStack {
-            VisualEffectBlur(material: .hudWindow, blendingMode: .behindWindow)
-                .ignoresSafeArea()
+    @ViewBuilder
+    private func modalHost<Content: View>(
+        kind: ModalLayoutSpec.Kind,
+        containerSize: CGSize,
+        theme: AppThemeTokens,
+        onDismiss: @escaping () -> Void,
+        @ViewBuilder content: () -> Content
+    ) -> some View {
+        let bounds = ModalLayoutSpec.clampedFrame(for: kind, in: containerSize, isCompact: isCompact)
+        let modalShadow = theme.style == .basaltPeriod
+            ? Color.black.opacity(store.isDarkMode ? 0.55 : 0.14)
+            : theme.shadowColor(isHovered: true)
 
-            // 半透明底色覆盖层
-            (store.isDarkMode
-                ? Color(red: 0.09, green: 0.10, blue: 0.14).opacity(0.82)
-                : Color(red: 0.965, green: 0.973, blue: 0.992).opacity(0.84))
-                .ignoresSafeArea()
-
-            // 弥散光斑
-            GeometryReader { geo in
-                Circle()
-                    .fill(Color(hex: "#3B82F6").opacity(store.isDarkMode ? 0.16 : 0.12))
-                    .frame(width: isCompact ? 220 : 320, height: isCompact ? 220 : 320)
-                    .blur(radius: isCompact ? 45 : 65)
-                    .offset(x: isCompact ? 60 : 120, y: isCompact ? -30 : -60)
-
-                Circle()
-                    .fill(Color(hex: "#FB923C").opacity(store.isDarkMode ? 0.14 : 0.16))
-                    .frame(width: isCompact ? 240 : 340, height: isCompact ? 240 : 340)
-                    .blur(radius: isCompact ? 50 : 70)
-                    .offset(x: geo.size.width - (isCompact ? 180 : 260), y: geo.size.height - (isCompact ? 150 : 220))
+        theme.scrim
+            .ignoresSafeArea()
+            .transition(.opacity)
+            .onTapGesture {
+                withAnimation(.spring(response: 0.25, dampingFraction: 0.85)) {
+                    onDismiss()
+                }
             }
-            .allowsHitTesting(false)
+
+        Group {
+            if let fixedHeight = bounds.height {
+                content()
+                    .frame(width: bounds.width, height: fixedHeight)
+            } else {
+                content()
+                    .frame(width: bounds.width)
+                    .frame(maxHeight: bounds.maxHeight)
+            }
         }
+        .background {
+            if theme.usesGlassPanels {
+                Rectangle().fill(
+                    theme.isDark
+                        ? Color(hex: "#1B1B1F")
+                        : Color(hex: "#FAF9F7")
+                )
+            } else {
+                theme.canvas
+            }
+        }
+        .clipShape(RoundedRectangle(cornerRadius: theme.sheetRadius, style: .continuous))
+        .shadow(color: modalShadow, radius: 28, x: 0, y: 12)
+        .overlay(
+            RoundedRectangle(cornerRadius: theme.sheetRadius, style: .continuous)
+                .strokeBorder(
+                    theme.usesGlassPanels ? Color.white.opacity(theme.isDark ? 0.18 : 0.85) : theme.hairline,
+                    lineWidth: theme.usesGlassPanels ? 0.8 : 1
+                )
+        )
+        .transition(.asymmetric(
+            insertion: .scale(scale: 0.96).combined(with: .opacity),
+            removal: .scale(scale: 0.98).combined(with: .opacity)
+        ))
     }
 }
 
@@ -177,7 +312,12 @@ final class MainWindowManager: NSObject, NSWindowDelegate {
 
         // 3. 构建独立桌面大窗口
         let contentView = MainWorkbenchView(store: store, isCompact: false)
-            .frame(minWidth: 960, idealWidth: 1040, minHeight: 620, idealHeight: 650)
+            .frame(
+                minWidth: ModalLayoutSpec.desktopMinWindowSize.width,
+                idealWidth: ModalLayoutSpec.desktopIdealWindowSize.width,
+                minHeight: ModalLayoutSpec.desktopMinWindowSize.height,
+                idealHeight: ModalLayoutSpec.desktopIdealWindowSize.height
+            )
 
         let hostingController = NSHostingController(rootView: contentView)
         let newWindow = NSWindow(contentViewController: hostingController)
@@ -194,7 +334,7 @@ final class MainWindowManager: NSObject, NSWindowDelegate {
         self.window = newWindow
 
         // 关键：在居中前赋予明确的初始化窗口内容尺寸，杜绝未布局前的 1x32 错误尺寸
-        newWindow.setContentSize(NSSize(width: 1040, height: 650))
+        newWindow.setContentSize(ModalLayoutSpec.desktopIdealWindowSize)
 
         // 4. 精确居中于当前主屏幕可用工作区中央（避开顶部菜单栏与底部程序坞）
         centerWindowOnActiveScreen(newWindow)
@@ -209,7 +349,7 @@ final class MainWindowManager: NSObject, NSWindowDelegate {
     }
 
     private func dismissMenuBarWindows() {
-        for w in NSApp.windows where w != self.window {
+        for w in NSApp.windows where w != self.window && !w.className.contains("StatusBar") {
             w.orderOut(nil)
         }
         NSApp.sendAction(#selector(NSPopover.performClose(_:)), to: nil, from: nil)
@@ -224,7 +364,7 @@ final class MainWindowManager: NSObject, NSWindowDelegate {
         let visibleFrame = screen.visibleFrame
         var windowSize = win.frame.size
         if windowSize.width < 500 || windowSize.height < 400 {
-            windowSize = CGSize(width: 1040, height: 650)
+            windowSize = ModalLayoutSpec.desktopIdealWindowSize
             win.setContentSize(windowSize)
         }
         let newOrigin = CGPoint(
@@ -385,6 +525,14 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         closeAllDesktopWindows()
     }
 
+    func applicationDidBecomeActive(_ notification: Notification) {
+        store?.applyWidgetTodoChanges()
+    }
+
+    func applicationWillTerminate(_ notification: Notification) {
+        store?.flushStateSave()
+    }
+
     func application(_ application: NSApplication, open urls: [URL]) {
         guard let url = urls.first(where: { $0.scheme?.lowercased() == "countdown" }) else { return }
         if let store = store {
@@ -514,7 +662,7 @@ struct CountDownApp: App {
         // 电脑顶部 macOS 菜单栏常驻图标 (MenuBarExtra - 直接挂载紧凑双栏日历工作台)
         MenuBarExtra {
             MainWorkbenchView(store: store, isCompact: true)
-                .frame(width: 720, height: 485)
+                .frame(width: ModalLayoutSpec.compactWindowSize.width, height: ModalLayoutSpec.compactWindowSize.height)
                 .onAppear {
                     store.isCompactMenuBarPresented = true
                     appDelegate.store = store
@@ -538,9 +686,12 @@ struct CountDownApp: App {
 
     @ViewBuilder
     private var menuBarLabelView: some View {
+        let unit = store.menuBarUseShortUnit ? "d" : "天"
         if store.isFocusRunning && (store.menuBarTitleStyle == .smart || store.menuBarTitleStyle == .iconOnly) {
             HStack(spacing: 4) {
-                Image(systemName: store.currentPomodoroPhase.icon)
+                if store.menuBarShowIcon || store.menuBarTitleStyle == .iconOnly {
+                    Image(systemName: store.currentPomodoroPhase.icon)
+                }
                 Text("\(store.currentPomodoroPhase.rawValue) \(store.formattedFocusTimer)")
             }
         } else {
@@ -550,31 +701,42 @@ struct CountDownApp: App {
                     let diff = primary.daysDifference(from: store.nowDate)
                     let isElapsed = primary.isElapsedAnniversary(from: store.nowDate)
                     HStack(spacing: 3) {
-                        Image(systemName: primary.icon)
+                        if store.menuBarShowIcon {
+                            Image(systemName: primary.icon)
+                        }
                         if isElapsed {
-                            Text("\(primary.title) \(primary.includesToday ? "第" : "已")\(primary.elapsedAnniversaryDays(from: store.nowDate))d")
+                            Text("\(primary.title) \(primary.includesToday ? "第" : "已")\(primary.elapsedAnniversaryDays(from: store.nowDate))\(unit)")
                         } else {
-                            Text("\(primary.title) \(diff >= 0 ? "\(diff)d" : "\(abs(diff))d前")")
+                            Text("\(primary.title) \(diff >= 0 ? "\(diff)\(unit)" : "\(abs(diff))\(unit)前")")
                         }
                     }
                 } else {
-                    Label("CountDown", systemImage: "hourglass")
+                    HStack(spacing: 3) {
+                        if store.menuBarShowIcon {
+                            Image(systemName: "hourglass")
+                        }
+                        Text("CountDown")
+                    }
                 }
             case .pinnedCountdown:
                 if let primary = store.primaryMenuBarEvent {
                     let diff = primary.daysDifference(from: store.nowDate)
                     let isElapsed = primary.isElapsedAnniversary(from: store.nowDate)
                     HStack(spacing: 3) {
-                        Image(systemName: primary.icon)
+                        if store.menuBarShowIcon {
+                            Image(systemName: primary.icon)
+                        }
                         if isElapsed {
-                            Text("\(primary.title) \(primary.includesToday ? "第" : "已")\(primary.elapsedAnniversaryDays(from: store.nowDate))天")
+                            Text("\(primary.title) \(primary.includesToday ? "第" : "已")\(primary.elapsedAnniversaryDays(from: store.nowDate))\(unit)")
                         } else {
-                            Text("\(primary.title) \(diff >= 0 ? "\(diff)天" : "\(abs(diff))天前")")
+                            Text("\(primary.title) \(diff >= 0 ? "\(diff)\(unit)" : "\(abs(diff))\(unit)前")")
                         }
                     }
                 } else {
                     HStack(spacing: 3) {
-                        Image(systemName: "hourglass")
+                        if store.menuBarShowIcon {
+                            Image(systemName: "hourglass")
+                        }
                         Text("无置顶")
                     }
                 }
@@ -582,13 +744,25 @@ struct CountDownApp: App {
                 let lunar = LunarCalendarHelper.fullLunarMonthDay(for: store.nowDate)
                 let term = LunarCalendarHelper.solarTerm(for: store.nowDate)
                 HStack(spacing: 3) {
-                    Image(systemName: "moon.stars.fill")
+                    if store.menuBarShowIcon {
+                        Image(systemName: "moon.stars.fill")
+                    }
                     Text(term != nil ? "\(lunar) · \(term!)" : lunar)
                 }
             case .todayDate:
                 HStack(spacing: 3) {
-                    Image(systemName: "calendar")
+                    if store.menuBarShowIcon {
+                        Image(systemName: "calendar")
+                    }
                     Text(formattedTodayChinese)
+                }
+            case .custom:
+                let customText = store.formattedMenuBarCustomText(for: store.nowDate)
+                HStack(spacing: 3) {
+                    if store.menuBarShowIcon {
+                        Image(systemName: store.primaryMenuBarEvent?.icon ?? "hourglass")
+                    }
+                    Text(customText.isEmpty ? "CountDown" : customText)
                 }
             case .iconOnly:
                 Image(systemName: "hourglass")
